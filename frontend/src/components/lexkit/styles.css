@@ -1,0 +1,659 @@
+@import "katex/dist/katex.min.css";
+
+/* Genuine LexKit Official Theme Stylesheet (lexkit.dev) */
+
+.lexkit-editor-wrapper {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background-color: #ffffff;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+}
+
+[data-editor-theme="dark"] .lexkit-editor-wrapper {
+  background-color: #090a0f;
+  border-color: #1e293b;
+  color: #f8fafc;
+}
+
+/* Header & Mode Tabs */
+.lexkit-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.375rem 0.75rem;
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+[data-editor-theme="dark"] .lexkit-editor-header {
+  background-color: #0f1117;
+  border-color: #1e293b;
+}
+
+.lexkit-mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.lexkit-mode-tab {
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #64748b;
+  background: transparent;
+  border: none;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lexkit-mode-tab:hover {
+  color: #0f172a;
+  background-color: #e2e8f0;
+}
+
+.lexkit-mode-tab.active {
+  color: #0f172a;
+  font-weight: 800;
+  background-color: #ffffff;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+}
+
+[data-editor-theme="dark"] .lexkit-mode-tab:hover {
+  color: #f8fafc;
+  background-color: #1e293b;
+}
+
+[data-editor-theme="dark"] .lexkit-mode-tab.active {
+  color: #ffffff;
+  background-color: #334155;
+}
+
+/* Toolbar Container */
+.lexkit-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 0.375rem;
+  column-gap: 0.25rem;
+  padding: 0.375rem 0.5rem;
+  background-color: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+[data-editor-theme="dark"] .lexkit-toolbar {
+  background-color: #090a0f;
+  border-color: #1e293b;
+}
+
+.lexkit-toolbar-section {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+
+.lexkit-toolbar-divider {
+  height: 1.125rem;
+  width: 1px;
+  background-color: #cbd5e1;
+  margin: 0 0.25rem;
+  flex-shrink: 0;
+}
+
+[data-editor-theme="dark"] .lexkit-toolbar-divider {
+  background-color: #1e293b;
+}
+
+/* Toolbar Buttons */
+.lexkit-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #475569;
+  background-color: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  min-height: 30px;
+  min-width: 30px;
+  flex-shrink: 0;
+}
+
+.lexkit-toolbar-button:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.lexkit-toolbar-button.active {
+  background-color: #e2e8f0;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+[data-editor-theme="dark"] .lexkit-toolbar-button {
+  color: #94a3b8;
+}
+
+[data-editor-theme="dark"] .lexkit-toolbar-button:hover {
+  background-color: #1e293b;
+  color: #f8fafc;
+}
+
+[data-editor-theme="dark"] .lexkit-toolbar-button.active {
+  background-color: #334155;
+  color: #ffffff;
+}
+
+/* Editor Viewport & ContentEditable */
+.lexkit-editor {
+  position: relative;
+  min-height: 300px;
+  background-color: #ffffff;
+}
+
+[data-editor-theme="dark"] .lexkit-editor {
+  background-color: #090a0f;
+}
+
+.lexkit-content-editable {
+  min-height: 300px;
+  max-height: 520px;
+  overflow-y: auto;
+  padding: 1.25rem 3.5rem 1.25rem 3.5rem;
+  outline: none;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: #0f172a;
+}
+
+[data-editor-theme="dark"] .lexkit-content-editable {
+  color: #f8fafc;
+}
+
+/* TABLE STYLING FIX - Make table grid borders 100% visible and crisp! */
+.lexkit-content-editable table,
+.lexkit-editor table {
+  border-collapse: collapse !important;
+  width: 100% !important;
+  margin: 1rem 0 !important;
+  table-layout: fixed !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+.lexkit-content-editable th,
+.lexkit-editor th {
+  background-color: #f1f5f9 !important;
+  font-weight: 700 !important;
+  text-align: left !important;
+  padding: 0.625rem 0.875rem !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.lexkit-content-editable td,
+.lexkit-editor td {
+  padding: 0.625rem 0.875rem !important;
+  border: 1px solid #cbd5e1 !important;
+  min-width: 60px !important;
+  min-height: 36px !important;
+  vertical-align: top !important;
+  color: #0f172a !important;
+}
+
+.lexkit-content-editable tr:nth-child(even),
+.lexkit-editor tr:nth-child(even) {
+  background-color: #f8fafc;
+}
+
+[data-editor-theme="dark"] .lexkit-content-editable table,
+[data-editor-theme="dark"] .lexkit-editor table {
+  border-color: #334155 !important;
+}
+
+[data-editor-theme="dark"] .lexkit-content-editable th,
+[data-editor-theme="dark"] .lexkit-editor th {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+[data-editor-theme="dark"] .lexkit-content-editable td,
+[data-editor-theme="dark"] .lexkit-editor td {
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+
+/* Lexkit Context Menu & Table Context Menu UI/UX Upgrade */
+.lexkit-context-menu,
+div[class*="context-menu"] {
+  position: absolute !important;
+  z-index: 99999 !important;
+  background-color: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 0.75rem !important;
+  padding: 0.375rem !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.05) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0.25rem !important;
+  min-width: 180px !important;
+}
+
+.lexkit-context-menu-item,
+div[class*="context-menu-item"],
+div[class*="context-menu"] button {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 0.5rem !important;
+  padding: 0.5rem 0.75rem !important;
+  border-radius: 0.5rem !important;
+  font-size: 0.8125rem !important;
+  font-weight: 600 !important;
+  color: #334155 !important;
+  background-color: transparent !important;
+  border: none !important;
+  cursor: pointer !important;
+  width: 100% !important;
+  text-align: left !important;
+  transition: all 0.12s ease !important;
+}
+
+.lexkit-context-menu-item:hover,
+div[class*="context-menu-item"]:hover,
+div[class*="context-menu"] button:hover {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.lexkit-context-menu-item-disabled {
+  display: flex !important;
+  align-items: center !important;
+  padding: 0.5rem 0.75rem !important;
+  font-size: 0.8125rem !important;
+  color: #94a3b8 !important;
+  cursor: not-allowed !important;
+  opacity: 0.5 !important;
+}
+
+[data-editor-theme="dark"] .lexkit-context-menu {
+  background-color: #0f1117 !important;
+  border-color: #1e293b !important;
+}
+
+[data-editor-theme="dark"] .lexkit-context-menu-item,
+[data-editor-theme="dark"] div[class*="context-menu"] button {
+  color: #cbd5e1 !important;
+}
+
+[data-editor-theme="dark"] .lexkit-context-menu-item:hover,
+[data-editor-theme="dark"] div[class*="context-menu"] button:hover {
+  background-color: #1e293b !important;
+  color: #ffffff !important;
+}
+
+/* Placeholder */
+.lexkit-placeholder {
+  position: absolute !important;
+  top: 1.25rem !important;
+  left: 3.5rem !important;
+  right: 3.5rem !important;
+  font-size: 0.9375rem !important;
+  line-height: 1.65 !important;
+  font-style: normal !important;
+  color: #94a3b8 !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  transition: opacity 0.15s ease, visibility 0.15s ease !important;
+}
+
+[data-editor-theme="dark"] .lexkit-placeholder {
+  color: #64748b !important;
+}
+
+.lexkit-editor:focus-within .lexkit-placeholder,
+.lexkit-content-editable:focus~.lexkit-placeholder {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  display: none !important;
+}
+
+/* Dropdown overlay styling fix */
+.lexkit-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 0.375rem;
+  z-index: 9999;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  padding: 0.375rem;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 140px;
+  white-space: nowrap;
+}
+
+[data-editor-theme="dark"] .lexkit-dropdown {
+  background-color: #0f1117;
+  border-color: #1e293b;
+}
+
+.lexkit-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #334155;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+}
+
+.lexkit-dropdown-item:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+[data-editor-theme="dark"] .lexkit-dropdown-item {
+  color: #cbd5e1;
+}
+
+[data-editor-theme="dark"] .lexkit-dropdown-item:hover {
+  background-color: #1e293b;
+  color: #ffffff;
+}
+
+/* Dropdown & Select */
+.lexkit-select {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #334155;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  outline: none;
+  cursor: pointer;
+  min-height: 30px;
+  flex-shrink: 0;
+}
+
+.lexkit-select:hover {
+  background-color: #f1f5f9;
+}
+
+[data-editor-theme="dark"] .lexkit-select {
+  background-color: #090a0f;
+  border-color: #1e293b;
+  color: #f8fafc;
+}
+
+[data-editor-theme="dark"] .lexkit-select:hover {
+  background-color: #1e293b;
+}
+
+/* HTML & Markdown Source View */
+.lexkit-html-view {
+  width: 100%;
+  min-height: 300px;
+  padding: 1.25rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  color: #334155;
+  background-color: #f8fafc;
+  border: none;
+  outline: none;
+  resize: none;
+}
+
+[data-editor-theme="dark"] .lexkit-html-view {
+  background-color: #020617;
+  color: #67e8f9;
+}
+
+/* HTML Embed Container Single Card Styling */
+.html-embed-container {
+  margin: 1rem 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 1rem;
+  background-color: #f8fafc;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+  transition: all 0.2s ease;
+}
+
+[data-editor-theme="dark"] .html-embed-container {
+  border-color: #1e293b;
+  background-color: #020617;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+}
+
+.lexkit-html-embed-editor-box {
+  background-color: transparent;
+  color: #0f172a;
+}
+
+[data-editor-theme="dark"] .lexkit-html-embed-editor-box {
+  background-color: transparent;
+  color: #f8fafc;
+}
+
+
+.lexkit-embed-header {
+  border-color: #e2e8f0;
+}
+
+[data-editor-theme="dark"] .lexkit-embed-header {
+  border-color: #1e293b;
+}
+
+.lexkit-embed-title {
+  color: #475569;
+}
+
+[data-editor-theme="dark"] .lexkit-embed-title {
+  color: #94a3b8;
+}
+
+.lexkit-embed-textarea {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+[data-editor-theme="dark"] .lexkit-embed-textarea {
+  background-color: #0f172a;
+  color: #34d399;
+  border-color: #1e293b;
+}
+
+.lexkit-html-embed-preview-box {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-color: #e2e8f0;
+}
+
+[data-editor-theme="dark"] .lexkit-html-embed-preview-box {
+  background-color: #0f172a;
+  color: #f8fafc;
+  border-color: #1e293b;
+}
+
+.lexkit-embed-preview-btn {
+  background-color: #0f172a;
+  color: #ffffff;
+}
+
+.lexkit-embed-preview-btn:hover {
+  background-color: #1e293b;
+}
+
+[data-editor-theme="dark"] .lexkit-embed-preview-btn {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+[data-editor-theme="dark"] .lexkit-embed-preview-btn:hover {
+  background-color: #e2e8f0;
+}
+
+/* ==========================================================================
+   LexKit Draggable Block & Reordering Handle (Modern Floating UI)
+   ========================================================================== */
+
+.lexkit-draggable-button-stack {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 10px !important;
+  padding: 3px 4px !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.1), 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  user-select: none !important;
+  margin-top: -23px !important;
+}
+
+body.lexkit-draggable-html-embed .lexkit-draggable-button-stack {
+  margin-top: 30px !important;
+}
+
+.lexkit-draggable-button-stack.fade-out,
+body.lexkit-is-typing .lexkit-draggable-button-stack {
+  opacity: 0 !important;
+  transform: scale(0.9) translateX(-6px) !important;
+  pointer-events: none !important;
+  transition: opacity 0.12s cubic-bezier(0.16, 1, 0.3, 1), transform 0.12s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.lexkit-draggable-button-stack>div {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  align-items: center !important;
+}
+
+.lexkit-drag-button {
+  background: transparent !important;
+  border: none !important;
+  color: #64748b !important;
+  font-family: system-ui, -apple-system, sans-serif !important;
+  font-size: 11px !important;
+  font-weight: 900 !important;
+  line-height: 1 !important;
+  width: 22px !important;
+  height: 20px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 6px !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+  outline: none !important;
+}
+
+.lexkit-drag-button:hover {
+  background: #eff6ff !important;
+  color: #2563eb !important;
+  transform: scale(1.1) !important;
+}
+
+.lexkit-drag-button:active {
+  transform: scale(0.92) !important;
+}
+
+.lexkit-draggable-handle {
+  cursor: grab !important;
+  font-size: 13px !important;
+  letter-spacing: -2px !important;
+  color: #475569 !important;
+  height: 22px !important;
+  width: 24px !important;
+}
+
+.lexkit-draggable-handle:hover {
+  background: #dbeafe !important;
+  color: #1d4ed8 !important;
+}
+
+.lexkit-draggable-handle-active,
+.lexkit-draggable-handle:active {
+  cursor: grabbing !important;
+  background: #bfdbfe !important;
+  color: #1e40af !important;
+}
+
+.lexkit-draggable-up-button,
+.lexkit-draggable-down-button {
+  font-size: 12px !important;
+  color: #94a3b8 !important;
+}
+
+.lexkit-draggable-up-button:hover,
+.lexkit-draggable-down-button:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+/* Drop Indicator Line (Electric Blue Highlight) */
+.lexkit-draggable-drop-indicator {
+  background: linear-gradient(90deg, #2563eb, #6366f1) !important;
+  height: 4px !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.7) !important;
+  transition: top 0.1s ease !important;
+}
+
+/* Block being dragged */
+.lexkit-draggable-block-dragging {
+  opacity: 0.45 !important;
+  border-left: 3px solid #3b82f6 !important;
+  padding-left: 8px !important;
+  border-radius: 4px !important;
+  background: rgba(239, 246, 255, 0.5) !important;
+  transition: all 0.2s ease !important;
+}
+
+/* Dark theme support */
+[data-editor-theme="dark"] .lexkit-draggable-button-stack {
+  background: rgba(15, 23, 42, 0.96) !important;
+  border-color: #334155 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
+}
+
+[data-editor-theme="dark"] .lexkit-drag-button {
+  color: #94a3b8 !important;
+}
+
+[data-editor-theme="dark"] .lexkit-drag-button:hover {
+  background: #1e293b !important;
+  color: #60a5fa !important;
+}
+
+[data-editor-theme="dark"] .lexkit-draggable-handle:hover {
+  background: #1e3a8a !important;
+  color: #93c5fd !important;
+}

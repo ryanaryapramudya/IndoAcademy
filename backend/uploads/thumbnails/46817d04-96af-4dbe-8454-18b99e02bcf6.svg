@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ea580c"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#g)"/>
+  <circle cx="700" cy="70" r="130" fill="#ffffff" opacity="0.08"/>
+  <circle cx="90" cy="410" r="100" fill="#ffffff" opacity="0.06"/>
+  <ellipse cx="400" cy="480" rx="420" ry="170" fill="#ffffff" opacity="0.05"/>
+  <g transform="translate(330,140) scale(2.6)" opacity="0.16">
+    <path d="M20 4h40a8 8 0 0 1 8 8v96a12 12 0 0 0-12-12H20z" fill="none" stroke="#fff" stroke-width="7"/>
+    <path d="M100 4H60a8 8 0 0 0-8 8v96a12 12 0 0 1 12-12h36z" fill="none" stroke="#fff" stroke-width="7"/>
+  </g>
+  <text x="60" y="72" font-family="Inter, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19" font-weight="700" fill="#ffffff" opacity="0.75" letter-spacing="6">EDUFLOW</text>
+</svg>

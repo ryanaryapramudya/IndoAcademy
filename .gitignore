@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+dist/
+build/
+out/
+
+# env & secrets — JANGAN PERNAH di-push ke GitHub
+.env
+.env.*
+!.env.example
+
+# logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/
+.idea/
+
+# prisma dev db (kalau pakai sqlite lokal)
+*.db
