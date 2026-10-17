@@ -4,6 +4,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { NotificationProvider } from '@/components/NotificationContext';
+import NotificationBell from '@/components/NotificationBell';
+import SearchModal from '@/components/SearchModal';
 import api from '@/lib/api';
 import Link from 'next/link';
 import LexkitEditor from '@/components/LexkitEditor';
@@ -27,7 +30,6 @@ import {
   Upload,
   Layers,
   Search,
-  Bell,
   User,
   Download,
   MessageSquare,
@@ -49,6 +51,7 @@ import {
   AlertCircle,
   Award,
   Star,
+  LogOut,
 } from 'lucide-react';
 
 interface Lesson {
@@ -108,7 +111,7 @@ declare global {
 export default function CoursePlayerPage() {
   const { id: courseId } = useParams();
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
   
   const [course, setCourse] = useState<Course | null>(null);
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
@@ -119,6 +122,13 @@ export default function CoursePlayerPage() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const playerContainerRef = useRef<HTMLDivElement>(null);
+
+  // Navbar ala dashboard: search modal, avatar dropdown, logout modal
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [isClosingLogout, setIsClosingLogout] = useState(false);
+  const avatarRef = useRef<HTMLDivElement>(null);
 
   // Section Accordion State (Menyimpan daftar ID section yang terbuka)
   const [openSectionIds, setOpenSectionIds] = useState<string[]>([]);
@@ -131,6 +141,41 @@ export default function CoursePlayerPage() {
       setOpenSectionIds(course.sections.map(s => s.id));
     }
   }, [course?.id]);
+  // Tutup dropdown avatar saat klik di luar; "/" membuka pencarian (ala dashboard)
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (avatarRef.current && !avatarRef.current.contains(e.target as Node)) setAvatarOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '/' && !searchOpen) {
+        const el = document.activeElement as HTMLElement | null;
+        const tag = el?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !el?.isContentEditable) {
+          e.preventDefault();
+          setSearchOpen(true);
+        }
+      }
+    };
+    document.addEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [searchOpen]);
+
+  const handleOpenLogoutModal = () => {
+    setIsClosingLogout(false);
+    setShowLogoutModal(true);
+  };
+
+  const handleCloseLogoutModal = () => {
+    setIsClosingLogout(true);
+    setTimeout(() => {
+      setShowLogoutModal(false);
+      setIsClosingLogout(false);
+    }, 400);
+  };
 
   const toggleSection = (sectionId: string) => {
     setOpenSectionIds(prev => 
@@ -774,12 +819,9 @@ export default function CoursePlayerPage() {
     <div className={`min-h-screen flex flex-col h-screen overflow-hidden font-sans transition-colors duration-200 ${
       isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'
     }`}>
-      {/* Top Header Navbar */}
-      <header className={`h-16 sm:h-20 border-b flex items-center justify-between px-3.5 sm:px-6 lg:px-10 flex-shrink-0 sticky top-0 z-40 backdrop-blur-md transition-colors duration-200 ${
-        isDarkMode 
-          ? 'bg-slate-900/95 border-slate-800 text-white shadow-[0_4px_25px_rgba(0,0,0,0.3)]' 
-          : 'bg-white/95 border-blue-100/80 text-slate-900 shadow-[0_4px_25px_rgba(37,99,235,0.03)]'
-      }`}>
+      {/* Top Header Navbar — ala dashboard */}
+      <NotificationProvider>
+      <header className="h-16 sm:h-20 border-b border-blue-100/80 bg-white/95 backdrop-blur-md flex items-center justify-between px-3.5 sm:px-6 lg:px-10 flex-shrink-0 sticky top-0 z-40 shadow-[0_4px_25px_rgba(37,99,235,0.03)] text-slate-900">
         {/* Left: Logo Icon & Dynamic Role Dashboard Link */}
         {(() => {
           const dashboardLink = user?.role === 'instructor' 
@@ -790,68 +832,130 @@ export default function CoursePlayerPage() {
 
           return (
             <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-              <Link href={dashboardLink} className="flex items-center group flex-shrink-0">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-blue-600 via-blue-500 to-sky-400 flex items-center justify-center font-black text-white text-xl sm:text-2xl shadow-md shadow-blue-500/25 group-hover:scale-105 transition-transform">
-                  E
-                </div>
+              <Link href="/" className="flex items-center group flex-shrink-0" aria-label="IndoAcademy">
+                <img src="/logo-square-no-teks.svg"
+                  alt="IndoAcademy"
+                  className="h-10 w-10"
+                />
               </Link>
 
-              <Link 
-                href={dashboardLink} 
-                className={`flex items-center gap-2 sm:gap-2.5 text-sm sm:text-base font-black transition-all group select-none ${
-                  isDarkMode 
-                    ? 'text-slate-200 hover:text-white' 
-                    : 'text-slate-800 hover:text-blue-600'
-                }`}
+              <Link
+                href={dashboardLink}
+                className="flex items-center gap-2 sm:gap-2.5 text-sm sm:text-base font-black transition-all group select-none text-slate-800 hover:text-blue-600"
               >
-                <ArrowLeft size={18} strokeWidth={2.5} className="group-hover:-translate-x-1 transition-transform text-blue-600 dark:text-blue-400 flex-shrink-0" />
+                <ArrowLeft size={18} strokeWidth={2.5} className="group-hover:-translate-x-1 transition-transform text-blue-600 flex-shrink-0" />
                 <span className="whitespace-nowrap">Dashboard</span>
               </Link>
             </div>
           );
         })()}
 
-        {/* Right Header Section: Notification, Search, User Greeting & Avatar */}
+        {/* Right Header Section — ala dashboard */}
         <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-          {/* Notification Bell Circle */}
-          <button 
-            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors relative cursor-pointer border shadow-2xs ${
-              isDarkMode 
-                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700' 
-                : 'bg-blue-50/80 hover:bg-blue-100 text-blue-600 border-blue-100'
-            }`}
-            aria-label="Notifikasi"
-          >
-            <Bell size={18} />
-            <span className="w-2 h-2 rounded-full bg-blue-600 absolute top-2 right-2 ring-2 ring-white dark:ring-slate-900" />
-          </button>
+          {/* Notification Bell (live) */}
+          <NotificationBell />
 
           {/* Search Circle */}
-          <button 
-            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer border shadow-2xs ${
-              isDarkMode 
-                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700' 
-                : 'bg-blue-50/80 hover:bg-blue-100 text-blue-600 border-blue-100'
-            }`}
+          <button
+            onClick={() => setSearchOpen(true)}
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-blue-50/80 hover:bg-blue-100 text-blue-600 flex items-center justify-center transition-colors cursor-pointer border border-blue-100 shadow-2xs flex-shrink-0"
             aria-label="Pencarian"
           >
             <Search size={18} />
           </button>
 
-          {/* User Greeting & Avatar with Blue Glow */}
-          <div className={`flex items-center gap-2.5 sm:gap-3.5 pl-2 sm:pl-3 border-l ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
-            <span className={`hidden md:inline text-xs sm:text-sm font-black ${isDarkMode ? 'text-slate-100' : 'text-slate-800'}`}>
+          {/* Greeting & Avatar Dropdown */}
+          <div className="flex items-center gap-2.5 sm:gap-3.5 pl-2 sm:pl-3 border-l border-slate-200 flex-shrink-0">
+            <span className="hidden md:inline text-xs sm:text-sm font-black text-slate-800">
               Halo, <span className="text-blue-600">{user?.name ? user.name.split(' ')[0] : 'Siswa'}</span>
             </span>
-            <Link
-              href="/profile"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-blue-600 to-sky-400 text-white font-black text-xs sm:text-sm flex items-center justify-center shadow-md shadow-blue-500/30 ring-2 ring-blue-100 dark:ring-blue-900/40 hover:ring-4 hover:ring-blue-200 transition-all flex-shrink-0"
-            >
-              {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
-            </Link>
+            <div className="relative flex-shrink-0" ref={avatarRef}>
+              <button
+                onClick={() => setAvatarOpen((o) => !o)}
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-blue-600 to-sky-400 text-white font-black text-xs sm:text-sm flex items-center justify-center shadow-md shadow-blue-500/30 ring-2 ring-blue-100 hover:ring-4 hover:ring-blue-200 transition-all overflow-hidden cursor-pointer"
+                aria-label="Menu pengguna"
+              >
+                {user?.avatarPath ? (
+                  <img
+                    src={user.avatarPath.startsWith('http') ? user.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${user.avatarPath}`}
+                    alt={user?.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  user?.name ? user.name.charAt(0).toUpperCase() : 'U'
+                )}
+              </button>
+              {avatarOpen && (
+                <div className="absolute right-0 top-[calc(100%+10px)] w-60 bg-white border border-slate-200 rounded-2xl shadow-2xl p-2 z-[100]">
+                  <div className="px-3 py-2.5 border-b border-slate-100 mb-1">
+                    <p className="text-sm font-extrabold text-slate-900 truncate">{user?.name}</p>
+                    <p className="text-xs text-slate-400 truncate">{user?.email}</p>
+                  </div>
+                  <button
+                    onClick={() => { setAvatarOpen(false); router.push('/profile'); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
+                  >
+                    <User size={16} className="text-slate-400" />
+                    Profil Saya
+                  </button>
+                  <button
+                    onClick={() => { setAvatarOpen(false); handleOpenLogoutModal(); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
+                  >
+                    <LogOut size={16} />
+                    Keluar
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+
+      {/* Logout Confirmation Modal (ala dashboard) */}
+      {showLogoutModal && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+          <div
+            onClick={handleCloseLogoutModal}
+            className={`fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-300 ${
+              isClosingLogout ? 'opacity-0' : 'opacity-100'
+            }`}
+          />
+          <div
+            className={`relative bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full shadow-2xl border border-blue-100 text-center space-y-5 transform transition-all duration-300 ${
+              isClosingLogout ? 'scale-95 opacity-0' : 'scale-100 opacity-100'
+            }`}
+          >
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto border border-rose-100">
+              <LogOut size={26} />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-black text-slate-900 tracking-tight">Konfirmasi Keluar</h3>
+              <p className="text-xs sm:text-sm text-slate-600 font-semibold leading-relaxed">
+                Apakah Anda yakin ingin keluar dari akun IndoAcademy Anda?
+              </p>
+            </div>
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={handleCloseLogoutModal}
+                className="flex-1 py-2.5 sm:py-3 rounded-2xl border border-slate-200 text-slate-700 font-bold text-xs sm:text-sm hover:bg-slate-50 transition-all cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={logout}
+                className="flex-1 py-2.5 sm:py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-rose-600/20 transition-all cursor-pointer"
+              >
+                Ya, Keluar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      </NotificationProvider>
 
       {/* Main Split Screen */}
       <div className="flex-1 flex overflow-hidden relative">

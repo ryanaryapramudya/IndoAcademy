@@ -1,9 +1,6 @@
-'use client';
-
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BookOpen, Clock, User, Loader2, ArrowRight } from 'lucide-react';
-import { formatCourseLevel } from '@/lib/formatLevel';
+import { BookOpen, Clock, Users, Building2, Loader2, ArrowRight, Play } from 'lucide-react';
 
 export interface CatalogCourseData {
   id: string;
@@ -12,7 +9,10 @@ export interface CatalogCourseData {
   thumbnailPath: string | null;
   level: string;
   estimatedDuration: number;
-  instructor: { name: string } | null;
+  previewYoutubeId: string | null;
+  tenant: { name: string; slug: string } | null;
+  category: { name: string } | null;
+  _count: { courseEnrollments: number };
 }
 
 function thumbUrl(path: string | null): string | null {
@@ -35,21 +35,18 @@ function gradientFor(id: string): string {
   return GRADIENTS[h % GRADIENTS.length];
 }
 
-function stripHtml(s: string | null): string {
-  if (!s) return 'Pelajari kurikulum materi secara terstruktur untuk menguasai kompetensi secara bertahap.';
-  return s.replace(/<[^>]*>?/gm, '');
-}
-
 export default function CatalogCourseCard({
   course,
   enrolled,
   joining,
   onJoin,
+  onTrailer,
 }: {
   course: CatalogCourseData;
   enrolled: boolean;
   joining: boolean;
   onJoin: (courseId: string) => void;
+  onTrailer: (course: CatalogCourseData) => void;
 }) {
   const router = useRouter();
   const [imgOk, setImgOk] = useState(true);
@@ -57,10 +54,15 @@ export default function CatalogCourseCard({
   const img = thumbUrl(course.thumbnailPath);
   const showImg = !!img && imgOk;
   const hours = Math.round((course.estimatedDuration || 0) / 60);
+  const students = course._count?.courseEnrollments ?? 0;
+
   return (
-    <div className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-[0_4px_25px_rgba(0,0,0,0.03)] hover:shadow-xl hover:-translate-y-1 transition-all flex flex-col group">
-      {/* Cover: gambar asli atau gradient fallback */}
-      <div className="relative h-48 overflow-hidden flex-shrink-0" style={showImg ? undefined : { background: gradientFor(course.id) }}>
+    <div className="bg-white rounded-[20px] overflow-hidden border border-[#E8EEF7] shadow-[0_8px_24px_rgba(15,35,80,0.06)] hover:shadow-[0_18px_44px_rgba(15,35,80,0.12)] hover:-translate-y-1 transition-all flex flex-col group">
+      {/* Thumbnail: gambar asli atau gradient fallback */}
+      <div
+        className="relative h-[190px] overflow-hidden flex-shrink-0"
+        style={showImg ? undefined : { background: gradientFor(course.id) }}
+      >
         {showImg ? (
           <img
             src={img as string}
@@ -76,36 +78,54 @@ export default function CatalogCourseCard({
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-black/10 pointer-events-none" />
+        {course.category?.name && (
+          <span className="absolute top-3 right-3 bg-white/95 text-[#0B2447] text-[10.5px] font-extrabold px-3 py-1.5 rounded-full z-10">
+            {course.category.name}
+          </span>
+        )}
+        {/* Tombol play trailer — muncul saat hover, hanya bila ada video */}
+        {course.previewYoutubeId && (
+          <>
+            <div className="absolute inset-0 bg-[#0B2447]/0 group-hover:bg-[#0B2447]/25 transition-colors pointer-events-none" />
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onTrailer(course);
+              }}
+              aria-label="Putar trailer"
+              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-white flex items-center justify-center opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100 transition-all duration-200 shadow-[0_12px_30px_rgba(0,0,0,0.3)] hover:bg-blue-50 z-10 cursor-pointer"
+            >
+              <Play size={24} className="text-blue-600 ml-1" fill="currentColor" />
+            </button>
+          </>
+        )}
       </div>
 
-      <div className="p-6 flex flex-col gap-4 flex-1">
-        <div>
-          <h3 className="text-lg font-extrabold text-slate-900 leading-snug tracking-tight line-clamp-2">
-            {course.title}
-          </h3>
-          <p className="text-slate-500 text-xs font-medium line-clamp-3 leading-relaxed mt-2">
-            {stripHtml(course.description)}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold flex-wrap">
-          <Clock size={14} className="text-slate-400 flex-shrink-0" />
-          <span>{hours} Jam Belajar</span>
-          {course.instructor?.name && (
-            <>
-              <span className="text-slate-300">·</span>
-              <User size={14} className="text-slate-400 flex-shrink-0" />
-              <span className="truncate max-w-[40%]">{course.instructor.name}</span>
-            </>
-          )}
-          <span className="text-slate-300">·</span>
-          <span className="text-indigo-600 font-bold">{formatCourseLevel(course.level)}</span>
+      <div className="p-5 flex flex-col flex-1">
+        {course.tenant?.name && (
+          <div className="flex items-center gap-1.5 text-[13px] font-bold text-slate-400 mb-2">
+            <Building2 size={14} className="flex-shrink-0" />
+            <span className="truncate">{course.tenant.name}</span>
+          </div>
+        )}
+        <h3 className="text-[19px] font-extrabold text-[#0B2447] leading-snug tracking-tight line-clamp-2 mb-3">
+          {course.title}
+        </h3>
+        <div className="flex items-center gap-3.5 text-sm text-slate-500 font-semibold flex-wrap mb-4">
+          <span className="flex items-center gap-1.5">
+            <Clock size={15} className="text-slate-400 flex-shrink-0" />
+            {hours} Jam
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Users size={15} className="text-slate-400 flex-shrink-0" />
+            {students} siswa
+          </span>
         </div>
 
         {enrolled ? (
           <button
             onClick={() => router.push(`/kelas/${course.id}`)}
-            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition-all cursor-pointer flex items-center justify-center gap-2 mt-auto"
+            className="w-full py-3 rounded-[13px] bg-green-600 hover:bg-green-700 text-white font-extrabold text-[15px] shadow-[0_8px_18px_rgba(22,163,74,0.3)] transition-all cursor-pointer flex items-center justify-center gap-2 mt-auto"
           >
             <span>Lanjut Belajar</span>
             <ArrowRight size={16} />
@@ -115,14 +135,14 @@ export default function CatalogCourseCard({
             <button
               onClick={() => onJoin(course.id)}
               disabled={joining}
-              className="flex-1 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold text-sm shadow-lg shadow-indigo-600/20 transition-all cursor-pointer flex items-center justify-center gap-2"
+              className="flex-1 py-3 rounded-[13px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-extrabold text-[15px] shadow-[0_8px_18px_rgba(37,99,235,0.28)] transition-all cursor-pointer flex items-center justify-center gap-2"
             >
               {joining && <Loader2 size={16} className="animate-spin" />}
               <span>{joining ? 'Memproses...' : 'Ikuti Kelas'}</span>
             </button>
             <button
-              onClick={() => router.push(`/courses/${course.id}`)}
-              className="flex-1 py-3 rounded-2xl border-2 border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300 font-bold text-sm transition-all cursor-pointer"
+              onClick={() => router.push(`/kelas/${course.id}`)}
+              className="flex-1 py-3 rounded-[13px] bg-blue-50 hover:bg-blue-100 text-blue-600 font-extrabold text-[15px] transition-all cursor-pointer"
             >
               Lihat Detail
             </button>
@@ -132,4 +152,3 @@ export default function CatalogCourseCard({
     </div>
   );
 }
-

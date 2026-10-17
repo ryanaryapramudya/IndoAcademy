@@ -60,4 +60,23 @@ export class PlatformRatingService {
       create: { userId, role, dismissCount: 1, lastShownAt: new Date() },
     });
   }
+
+  /**
+   * Testimoni publik: rating bintang 5 + komentar, terbaru.
+   * Tanpa auth — untuk section testimoni landing.
+   */
+  async findLatestPublic(take?: string) {
+    const safeTake = Math.min(Math.max(Number(take) || 6, 1), 10);
+    return this.prisma.platformRating.findMany({
+      where: { rating: 5, comment: { not: null } },
+      select: {
+        rating: true,
+        comment: true,
+        createdAt: true,
+        user: { select: { name: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: safeTake,
+    });
+  }
 }

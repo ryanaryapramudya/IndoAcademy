@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import api from '@/lib/api';
+import { useAuth } from '@/context/AuthContext';
 import {
   Plus, Trash2, X, Clock, Target, RotateCcw,
   ClipboardList, ChevronDown, ChevronUp, Check,
@@ -63,6 +64,7 @@ function blankQuestion(): QuestionForm {
 }
 
 export default function InstructorQuizManager() {
+  const { user, loading: authLoading } = useAuth();
 
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);

@@ -133,10 +133,10 @@ export default function LearnerCourses() {
               Tidak ada kelas yang cocok dengan pencarian atau Anda belum terdaftar di kelas manapun.
             </p>
             <Link
-              href="/jelajah"
+              href="/kelas-terbuka"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm transition-all"
             >
-              Jelajahi Kelas Umum
+              Jelajahi Kelas Terbuka
             </Link>
           </div>
         ) : (

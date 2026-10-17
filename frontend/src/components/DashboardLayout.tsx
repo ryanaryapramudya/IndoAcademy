@@ -1,17 +1,20 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { NotificationProvider } from './NotificationContext';
+import NotificationBell from './NotificationBell';
+import SearchModal from './SearchModal';
 import { 
   LayoutDashboard, 
   BookOpen, 
   Award, 
   Settings, 
   LogOut, 
-  Bell, 
-  Search, 
+  Search,
+  User, 
   Menu, 
   X, 
   Layers, 
@@ -38,6 +41,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isClosingLogout, setIsClosingLogout] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const avatarRef = useRef<HTMLDivElement>(null);
+
+  // Tutup dropdown avatar saat klik di luar; "/" membuka pencarian
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (avatarRef.current && !avatarRef.current.contains(e.target as Node)) setAvatarOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '/' && !searchOpen) {
+        const el = document.activeElement as HTMLElement | null;
+        const tag = el?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !el?.isContentEditable) {
+          e.preventDefault();
+          setSearchOpen(true);
+        }
+      }
+    };
+    document.addEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [searchOpen]);
 
   const handleOpenLogoutModal = () => {
     setIsClosingLogout(false);
@@ -229,37 +258,31 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         : '/dashboard';
 
   return (
+    <NotificationProvider>
     <div className="min-h-screen bg-gradient-to-b from-blue-50/70 via-[#f8fafc] to-[#eff6ff] font-sans text-slate-900 selection:bg-blue-200 selection:text-blue-900 flex flex-col">
       {/* 1. TOP NAVBAR (RESPONSIVE & CLEAN ROYAL BLUE & WHITE) */}
       <header className="w-full bg-white/95 backdrop-blur-md border-b border-blue-100/80 sticky top-0 z-40 shadow-[0_4px_25px_rgba(37,99,235,0.03)]">
         <div className="w-full px-4 sm:px-8 lg:px-12 h-16 sm:h-20 flex items-center justify-between">
           
-          {/* Left Brand Logo */}
+          {/* Left Brand Logo — IndoAcademy (2026-10-16, keputusan user: logo kiri tetap IndoAcademy) */}
           <div className="flex items-center min-w-0">
-            <Link href={homeHref} className="flex items-center gap-2.5 sm:gap-3.5 group flex-shrink-0">
-              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-blue-600 via-blue-500 to-sky-400 flex items-center justify-center font-black text-white text-lg sm:text-2xl shadow-md shadow-blue-500/25 group-hover:scale-105 transition-transform flex-shrink-0">
-                E
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-lg sm:text-2xl font-black text-slate-900 leading-tight tracking-tight">EduFlow</h1>
-                <p className="hidden sm:block text-[11px] sm:text-xs font-bold text-blue-600">Upgrade Your Tech Skills</p>
-              </div>
+            <Link href="/" className="flex items-center flex-shrink-0 group" aria-label="IndoAcademy">
+              <img
+                src="/logo-lanscape.svg"
+                alt="IndoAcademy"
+                className="h-12 sm:h-14 w-auto group-hover:scale-[1.03] transition-transform"
+              />
             </Link>
           </div>
 
           {/* Right Header: Notification, Search, Greeting & Avatar */}
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-            {/* Notification Bell Circle */}
-            <button
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-blue-50/80 hover:bg-blue-100 text-blue-600 flex items-center justify-center transition-colors relative cursor-pointer border border-blue-100 shadow-2xs flex-shrink-0"
-              aria-label="Notifikasi"
-            >
-              <Bell size={18} />
-              <span className="w-2 h-2 rounded-full bg-blue-600 absolute top-2 right-2 ring-2 ring-white" />
-            </button>
+            {/* Notification Bell (live) */}
+            <NotificationBell />
 
             {/* Search Circle */}
             <button
+              onClick={() => setSearchOpen(true)}
               className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-blue-50/80 hover:bg-blue-100 text-blue-600 flex items-center justify-center transition-colors cursor-pointer border border-blue-100 shadow-2xs flex-shrink-0"
               aria-label="Pencarian"
             >
@@ -271,20 +294,45 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <span className="hidden md:inline text-xs sm:text-sm font-black text-slate-800">
                 Halo, <span className="text-blue-600">{firstName}</span>
               </span>
-              <Link
-                href="/profile"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-blue-600 to-sky-400 text-white font-black text-xs sm:text-sm flex items-center justify-center shadow-md shadow-blue-500/30 ring-2 ring-blue-100 hover:ring-4 hover:ring-blue-200 transition-all flex-shrink-0 overflow-hidden"
-              >
-                {user?.avatarPath ? (
-                  <img
-                    src={user.avatarPath.startsWith('http') ? user.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${user.avatarPath}`}
-                    alt={user.name}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  user?.name ? user.name.charAt(0).toUpperCase() : 'U'
+              <div className="relative flex-shrink-0" ref={avatarRef}>
+                <button
+                  onClick={() => setAvatarOpen((o) => !o)}
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-blue-600 to-sky-400 text-white font-black text-xs sm:text-sm flex items-center justify-center shadow-md shadow-blue-500/30 ring-2 ring-blue-100 hover:ring-4 hover:ring-blue-200 transition-all overflow-hidden cursor-pointer"
+                  aria-label="Menu pengguna"
+                >
+                  {user?.avatarPath ? (
+                    <img
+                      src={user.avatarPath.startsWith('http') ? user.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${user.avatarPath}`}
+                      alt={user.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    user?.name ? user.name.charAt(0).toUpperCase() : 'U'
+                  )}
+                </button>
+                {avatarOpen && (
+                  <div className="absolute right-0 top-[calc(100%+10px)] w-60 bg-white border border-slate-200 rounded-2xl shadow-2xl p-2 z-[100]">
+                    <div className="px-3 py-2.5 border-b border-slate-100 mb-1">
+                      <p className="text-sm font-extrabold text-slate-900 truncate">{user?.name}</p>
+                      <p className="text-xs text-slate-400 truncate">{user?.email}</p>
+                    </div>
+                    <button
+                      onClick={() => { setAvatarOpen(false); router.push('/profile'); }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
+                    >
+                      <User size={16} className="text-slate-400" />
+                      Profil Saya
+                    </button>
+                    <button
+                      onClick={() => { setAvatarOpen(false); handleOpenLogoutModal(); }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
+                    >
+                      <LogOut size={16} />
+                      Keluar
+                    </button>
+                  </div>
                 )}
-              </Link>
+              </div>
             </div>
 
             {/* Mobile Menu Toggle (Hamburger / Close) */}
@@ -441,5 +489,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       )}
     </div>
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+    </NotificationProvider>
   );
 }

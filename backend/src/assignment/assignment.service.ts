@@ -1,12 +1,16 @@
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationService } from '../notification/notification.service';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 import { SubmitAssignmentDto } from './dto/submit-assignment.dto';
 import { GradeSubmissionDto } from './dto/grade-submission.dto';
 
 @Injectable()
 export class AssignmentService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificationService: NotificationService,
+  ) {}
 
   // --- ASSIGNMENTS CRUD (Instructors / Admins) ---
   async create(tenantId: string, role: string, dto: CreateAssignmentDto) {
@@ -138,8 +142,13 @@ export class AssignmentService {
       throw new NotFoundException('Tugas tidak ditemukan');
     }
 
+    const existingSubmission = await this.prisma.assignmentSubmission.findUnique({
+      where: { assignmentId_userId: { assignmentId: assignment.id, userId } },
+      select: { id: true },
+    });
+
     // Upsert submission
-    return this.prisma.assignmentSubmission.upsert({
+    const submission = await this.prisma.assignmentSubmission.upsert({
       where: {
         assignmentId_userId: {
           assignmentId: assignment.id,
@@ -165,6 +174,30 @@ export class AssignmentService {
         assignment: true,
       },
     });
+
+    // Notifikasi ke instruktur hanya untuk submission BARU (bukan revisi)
+    if (!existingSubmission && assignment.course.instructorId) {
+      try {
+        const student = await this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { name: true },
+        });
+        await this.notificationService.notify({
+          userId: assignment.course.instructorId,
+          type: 'assignment_submitted',
+          title: `Tugas baru dari ${student?.name ?? 'siswa'}`,
+          body: `${student?.name ?? 'Seorang siswa'} mengumpulkan tugas "${assignment.title}".`,
+          actionUrl: '/instructor/submissions',
+          courseId: assignment.courseId,
+          tenantId: assignment.course.tenantId,
+          sourceId: submission.id,
+        });
+      } catch (notifyErr) {
+        console.error('Gagal membuat notifikasi submission:', notifyErr);
+      }
+    }
+
+    return submission;
   }
 
   async findMySubmission(userId: string, assignmentOrLessonId: string) {
@@ -294,6 +327,25 @@ export class AssignmentService {
         },
       },
     });
+
+    // Notifikasi: tugas dinilai — hanya saat transisi ke status graded (bukan nilai ulang)
+    if (submission.status !== 'graded' && updated.status === 'graded') {
+      try {
+        await this.notificationService.notify({
+          userId: updated.user.id,
+          type: 'assignment_graded',
+          title: `Tugas "${updated.assignment.title}" dinilai`,
+          body: `Nilai: ${updated.grade}/${updated.assignment.maxGrade ?? 100}` +
+            (updated.mentorFeedback ? `\nFeedback mentor: "${updated.mentorFeedback}"` : ''),
+          actionUrl: `/kelas/${updated.assignment.course.id}`,
+          courseId: updated.assignment.course.id,
+          tenantId: updated.assignment.course.tenantId,
+          sourceId: updated.id,
+        });
+      } catch (notifyErr) {
+        console.error('Gagal membuat notifikasi tugas dinilai:', notifyErr);
+      }
+    }
 
     // Auto mark progress jika berelasi dengan modul materi
     try {

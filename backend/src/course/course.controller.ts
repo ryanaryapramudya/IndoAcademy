@@ -98,6 +98,14 @@ export class CourseController {
     return this.courseService.enrollAsAdmin(req.user.tenantId, req.user.role, id, dto.userId, dto.batchId);
   }
 
+  // --- PENCARIAN NAVBAR: kelas dari institusi yang diikuti user (semua role) ---
+  // NOTE: ditaruh sebelum @Get(':id') agar tidak ter-shadow.
+  @UseGuards(AuthGuard('jwt'))
+  @Get('my-institutions')
+  async searchMyInstitutions(@Request() req, @Query('q') q?: string) {
+    return this.courseService.searchMyInstitutions(req.user.id, q);
+  }
+
   // --- SELF-ENROLL KELAS UMUM (learner, tanpa approval) ---
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles('learner')
@@ -149,7 +157,22 @@ export class CourseController {
 
   // --- KATALOG PUBLIK LINTAS TENANT (tanpa auth) ---
   @Get('public/catalog')
-  async getPublicCatalog() {
-    return this.courseService.getPublicCatalog();
+  async getPublicCatalog(
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('category') category?: string,
+  ) {
+    return this.courseService.getPublicCatalog(q, {
+      page: page ? parseInt(page, 10) : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      category,
+    });
+  }
+
+  // --- DAFTAR KATEGORI PUBLIK (tanpa auth; sebelum route :tenantSlug/:courseSlug) ---
+  @Get('public/categories')
+  async getPublicCategories() {
+    return this.courseService.getPublicCategories();
   }
 }

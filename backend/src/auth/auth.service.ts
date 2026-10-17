@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, UnauthorizedException, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationService } from '../notification/notification.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -27,6 +28,7 @@ export class AuthService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private mailService: MailService,
+    private notificationService: NotificationService,
   ) {}
 
   private getJwtSecret(): string {
@@ -546,6 +548,7 @@ export class AuthService {
     if (!batch || batch.tenantId !== tenantId) {
       throw new BadRequestException('Batch tidak valid untuk institusi ini');
     }
+    let enrolledCount = 0;
     for (const bc of batch.batchCourses) {
       // Lewati course yang sudah di-soft-delete
       if (bc.course?.deletedAt) continue;
@@ -562,6 +565,24 @@ export class AuthService {
           progressPercent: 0,
         },
       });
+      enrolledCount++;
+    }
+
+    // Notifikasi agregat: 1 notif per (user, batch) — bukan per course (anti spam)
+    if (enrolledCount > 0) {
+      try {
+        await this.notificationService.notify({
+          userId,
+          type: 'enrollment_new',
+          title: `Kamu ditambahkan ke ${batch.name}`,
+          body: `Kamu telah terdaftar di ${enrolledCount} kelas dalam batch ${batch.name}.`,
+          actionUrl: '/kelas',
+          tenantId,
+          sourceId: `batch-enroll:${batchId}:${userId}`,
+        });
+      } catch (notifyErr) {
+        console.error('Gagal membuat notifikasi batch enrollment:', notifyErr);
+      }
     }
   }
 

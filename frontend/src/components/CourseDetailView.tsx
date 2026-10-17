@@ -254,7 +254,7 @@ export default function CourseDetailView({
       <div className="bg-white border-b border-[#eef2f7]">
         <div className="max-w-[1120px] mx-auto px-6 py-9">
           <div className="text-[12.5px] text-slate-400 font-semibold mb-3">
-            <Link href="/jelajah" className="hover:text-blue-600">Jelajah</Link>
+            <Link href="/kelas-terbuka" className="hover:text-blue-600">Kelas Terbuka</Link>
             {course.category && (<> / <span className="text-blue-600 font-bold">{course.category.name}</span></>)}
           </div>
           <h1 className="text-[30px] font-extrabold tracking-tight leading-tight">{course.title}</h1>

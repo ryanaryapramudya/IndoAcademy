@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
+import PublicNavWrapper from "@/components/PublicNavWrapper";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,8 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "IndoAcademy — Satu Wadah, Seluruh Perjalanan Belajarmu",
+  title: "IndoAcademy — Satu Platform untuk Belajar, Mengajar, dan Berkembang",
   description: "Platform pembelajaran digital untuk individu dan institusi di Indonesia.",
+  icons: { icon: "/favicon.svg" },
 };
 
 export default function RootLayout({
@@ -30,6 +32,7 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">
         <AuthProvider>
+          <PublicNavWrapper />
           {children}
         </AuthProvider>
       </body>

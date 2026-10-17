@@ -14,6 +14,7 @@ import { PlatformRatingModule } from './platform-rating/platform-rating.module';
 import { BatchModule } from './batch/batch.module';
 import { QuizModule } from './quiz/quiz.module';
 import { AuditModule } from './auth/audit.module';
+import { NotificationModule } from './notification/notification.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { AuditModule } from './auth/audit.module';
     BatchModule,
     QuizModule,
     AuditModule,
+    NotificationModule,
   ],
   controllers: [AppController],
   providers: [AppService],

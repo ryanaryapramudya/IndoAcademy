@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, Request, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -39,5 +39,11 @@ export class PlatformRatingController {
   @Post('dismiss')
   async dismiss(@Request() req) {
     return this.platformRatingService.dismiss(req.user.id, req.user.role);
+  }
+
+  // Testimoni publik — tanpa auth (untuk section testimoni landing)
+  @Get('public/latest')
+  async getPublicLatest(@Query('take') take?: string) {
+    return this.platformRatingService.findLatestPublic(take);
   }
 }

@@ -1,11 +1,16 @@
 import { Injectable, ForbiddenException, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationService } from '../notification/notification.service';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
 
 @Injectable()
 export class CourseService {
-  constructor(private prisma: PrismaService) { }
+  constructor(
+    private prisma: PrismaService,
+    private notificationService: NotificationService,
+  ) {}
 
   async create(tenantId: string, dto: CreateCourseDto, user?: { id: string; role: string }) {
     return this.prisma.course.create({
@@ -531,7 +536,12 @@ export class CourseService {
       enrollmentBatchId = batch.id;
     }
 
-    return this.prisma.courseEnrollment.upsert({
+    const existingEnrollment = await this.prisma.courseEnrollment.findUnique({
+      where: { userId_courseId: { userId, courseId } },
+      select: { id: true },
+    });
+
+    const enrollment = await this.prisma.courseEnrollment.upsert({
       where: {
         userId_courseId: { userId, courseId },
       },
@@ -550,6 +560,26 @@ export class CourseService {
         status: 'active',
       },
     });
+
+    // Notifikasi: enrollment baru oleh admin (bukan re-enroll)
+    if (!existingEnrollment) {
+      try {
+        await this.notificationService.notify({
+          userId,
+          type: 'enrollment_new',
+          title: `Kamu terdaftar di "${course.title}"`,
+          body: `Admin mendaftarkanmu ke kelas ${course.title}. Mulai belajar sekarang dan pantau progresmu di dashboard.`,
+          actionUrl: `/kelas/${courseId}`,
+          courseId,
+          tenantId: course.tenantId,
+          sourceId: enrollment.id,
+        });
+      } catch (notifyErr) {
+        console.error('Gagal membuat notifikasi enrollment:', notifyErr);
+      }
+    }
+
+    return enrollment;
   }
 
   /**
@@ -560,7 +590,7 @@ export class CourseService {
   async selfEnroll(userId: string, courseId: string) {
     const course = await this.prisma.course.findFirst({
       where: { id: courseId, deletedAt: null },
-      select: { id: true, tenantId: true, visibility: true },
+      select: { id: true, tenantId: true, visibility: true, title: true },
     });
     if (!course) {
       throw new NotFoundException('Kursus tidak ditemukan');
@@ -592,7 +622,7 @@ export class CourseService {
       return existing;
     }
 
-    return this.prisma.courseEnrollment.create({
+    const enrollment = await this.prisma.courseEnrollment.create({
       data: {
         tenantId: course.tenantId,
         userId,
@@ -602,29 +632,144 @@ export class CourseService {
         progressPercent: 0,
       },
     });
+
+    // Notifikasi: enrollment baru jalur mandiri
+    try {
+      await this.notificationService.notify({
+        userId,
+        type: 'enrollment_new',
+        title: `Kamu terdaftar di "${course.title}"`,
+        body: `Selamat datang di kelas ${course.title}. Mulai belajar sekarang dan pantau progresmu di dashboard.`,
+        actionUrl: `/kelas/${courseId}`,
+        courseId,
+        tenantId: course.tenantId,
+        sourceId: enrollment.id,
+      });
+    } catch (notifyErr) {
+      console.error('Gagal membuat notifikasi enrollment:', notifyErr);
+    }
+
+    return enrollment;
   }
 
   /**
    * Katalog publik lintas tenant: semua course visibility=public yang belum dihapus.
+   * Tanpa guard — untuk halaman publik. Mendukung pagination + filter kategori.
+   */
+  async getPublicCatalog(q?: string, opts?: { page?: number; limit?: number; category?: string }) {
+    const keyword = q?.trim() || undefined;
+    const category = opts?.category?.trim() || undefined;
+    const limit = Math.min(Math.max(opts?.limit || 12, 1), 50);
+    const page = Math.max(opts?.page || 1, 1);
+    const skip = (page - 1) * limit;
+    const where: Prisma.CourseWhereInput = {
+      visibility: 'public',
+      deletedAt: null,
+      ...(keyword ? { title: { contains: keyword, mode: 'insensitive' as const } } : {}),
+      ...(category ? { category: { name: category } } : {}),
+    };
+    const [courses, total] = await Promise.all([
+      this.prisma.course.findMany({
+        where,
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          thumbnailPath: true,
+          description: true,
+          level: true,
+          estimatedDuration: true,
+          createdAt: true,
+          tenant: { select: { name: true, slug: true } },
+          category: { select: { name: true } },
+          instructor: { select: { name: true } },
+          _count: { select: { courseEnrollments: true } },
+          sections: {
+            select: {
+              lessons: {
+                where: { isPreview: true, deletedAt: null, videoYoutubeId: { not: null } },
+                select: { videoYoutubeId: true },
+                orderBy: { order: 'asc' },
+                take: 1,
+              },
+            },
+            orderBy: { order: 'asc' },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip,
+      }),
+      this.prisma.course.count({ where }),
+    ]);
+    // Flatten: ambil videoYoutubeId dari preview lesson pertama (untuk tombol trailer)
+    const items = courses.map((c) => {
+      const { sections, ...rest } = c;
+      const previewYoutubeId =
+        sections.flatMap((s) => s.lessons.map((l) => l.videoYoutubeId)).find(Boolean) ?? null;
+      return { ...rest, previewYoutubeId };
+    });
+    return { items, total, page, limit, hasMore: skip + limit < total };
+  }
+
+  /**
+   * Daftar kategori yang memiliki kelas publik — untuk filter dropdown halaman jelajah.
    * Tanpa guard — untuk halaman publik.
    */
-  async getPublicCatalog() {
+  async getPublicCategories() {
+    const cats = await this.prisma.courseCategory.findMany({
+      where: { courses: { some: { visibility: 'public', deletedAt: null } } },
+      select: {
+        name: true,
+        _count: { select: { courses: { where: { visibility: 'public', deletedAt: null } } } },
+      },
+      orderBy: { name: 'asc' },
+    });
+    return cats.map((c) => ({ name: c.name, count: c._count.courses }));
+  }
+
+  /**
+   * Kelas dari institusi yang diikuti user — untuk tab "Dari Lembaga" di search navbar.
+   * Definisi "diikuti": User.tenantId = X ATAU enrollment aktif di course milik tenant X.
+   * Hanya course visibility public/tenant yang belum dihapus.
+   */
+  async searchMyInstitutions(userId: string, q?: string) {
+    const keyword = q?.trim() || undefined;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { tenantId: true },
+    });
+    const enrollments = await this.prisma.courseEnrollment.findMany({
+      where: { userId, status: { not: 'dropped' }, course: { deletedAt: null } },
+      select: { course: { select: { tenantId: true } } },
+    });
+    const tenantIds = Array.from(
+      new Set(
+        [user?.tenantId, ...enrollments.map((e) => e.course.tenantId)].filter(
+          (t): t is string => !!t,
+        ),
+      ),
+    );
+    if (!tenantIds.length) return [];
     return this.prisma.course.findMany({
-      where: { visibility: 'public', deletedAt: null },
+      where: {
+        tenantId: { in: tenantIds },
+        visibility: { in: ['public', 'tenant'] },
+        deletedAt: null,
+        ...(keyword ? { title: { contains: keyword, mode: 'insensitive' as const } } : {}),
+      },
       select: {
         id: true,
         title: true,
         slug: true,
         thumbnailPath: true,
-        description: true,
-        level: true,
         estimatedDuration: true,
         createdAt: true,
         tenant: { select: { name: true, slug: true } },
-        category: { select: { name: true } },
-        instructor: { select: { name: true } },
+        _count: { select: { courseEnrollments: true } },
       },
       orderBy: { createdAt: 'desc' },
+      take: 20,
     });
   }
 
@@ -642,6 +787,7 @@ export class CourseService {
         course: {
           include: {
             category: true,
+            tenant: { select: { name: true } },
             _count: {
               select: { courseEnrollments: true },
             },
@@ -726,6 +872,9 @@ export class CourseService {
         certificateToken: certTokenByCourse.get(enr.course.id) ?? null,
         category: enr.course.category?.name || 'General',
         batchName: enr.batch?.name || 'Mandiri',
+        tenantName: enr.course.tenant?.name || null,
+        previewYoutubeId: enr.course.previewYoutubeId || null,
+        studentCount: enr.course._count?.courseEnrollments ?? 0,
         totalLessons: totalLessonsCount,
         completedLessons: completedCount,
         progressPercent: calculatedProgress,

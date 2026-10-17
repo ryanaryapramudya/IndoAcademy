@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationService } from '../notification/notification.service';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import * as QRCode from 'qrcode';
 import * as fs from 'fs';
@@ -7,7 +8,10 @@ import * as path from 'path';
 
 @Injectable()
 export class CertificateService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificationService: NotificationService,
+  ) {}
 
   async claimCertificate(userId: string, courseId: string) {
     // 1. Get user and course details
@@ -82,6 +86,22 @@ export class CertificateService {
         filePath: `certificates/${certificateNumber}`,
       },
     });
+
+    // Notifikasi: sertifikat terbit (idempoten via sourceId = certificate.id)
+    try {
+      await this.notificationService.notify({
+        userId,
+        type: 'certificate_issued',
+        title: `Sertifikat ${course.title} sudah terbit`,
+        body: `Selamat! Kamu telah menyelesaikan kelas ${course.title}. Sertifikatmu sudah tersimpan di dompet sertifikat.`,
+        actionUrl: '/certificates',
+        courseId,
+        tenantId: certificate.tenantId,
+        sourceId: certificate.id,
+      });
+    } catch (notifyErr) {
+      console.error('Gagal membuat notifikasi sertifikat:', notifyErr);
+    }
 
     return certificate;
   }

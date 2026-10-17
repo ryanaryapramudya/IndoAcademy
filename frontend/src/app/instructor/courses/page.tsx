@@ -3827,7 +3827,7 @@ export default function InstructorCoursesPage() {
                   <option value="private">🔒 Tersembunyi — hanya via batch/undangan admin</option>
                 </select>
                 <p className="text-xs text-slate-500 font-medium mt-2">
-                  {visibility === 'public' && 'Kelas muncul di katalog publik /jelajah dan tombol "Ikuti Kelas" aktif untuk umum.'}
+                  {visibility === 'public' && 'Kelas muncul di katalog publik /kelas-terbuka dan tombol "Ikuti Kelas" aktif untuk umum.'}
                   {visibility === 'tenant' && 'Kelas hanya bisa diakses murid institusi ini lewat batch atau didaftarkan admin (belum ada katalog sekolah).'}
                   {visibility === 'private' && 'Kelas tidak tampil di katalog mana pun; murid hanya bisa masuk lewat batch atau didaftarkan admin.'}
                 </p>

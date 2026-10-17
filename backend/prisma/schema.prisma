@@ -90,6 +90,16 @@ enum QuizAttemptStatus {
   completed
 }
 
+enum NotificationType {
+  certificate_issued
+  enrollment_new
+  new_course
+  assignment_graded
+  assignment_submitted
+  tenant_announcement
+  course_announcement
+}
+
 model Tenant {
   id               String         @id @default(uuid())
   name             String
@@ -115,6 +125,7 @@ model Tenant {
   batches          Batch[]
   courseEnrollments CourseEnrollment[]
   certificates     Certificate[]
+  notifications    Notification[]
 
   @@map("tenants")
 }
@@ -152,6 +163,7 @@ model User {
   platformRating       PlatformRating?
   bookmarks            Bookmark[]
   notes                Note[]
+  notifications        Notification[]
 
   @@map("users")
 }
@@ -261,6 +273,7 @@ model Course {
   announcements      Announcement[]
   certificates       Certificate[]
   reviews            Review[]
+  notifications      Notification[]
 
   @@unique([tenantId, slug])
   @@map("courses")
@@ -694,6 +707,31 @@ model AuditLog {
   createdAt  DateTime @default(now())
 
   @@map("audit_logs")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String?          @db.Text
+  actionUrl String?
+  courseId  String?
+  tenantId  String?
+  sourceId  String?          // id entity sumber u/ idempotensi (certificateId, submissionId, ...)
+  isRead    Boolean          @default(false)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  // Relations
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course    Course?          @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  tenant    Tenant?          @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, type, sourceId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, isRead, createdAt(sort: Desc)])
+  @@map("notifications")
 }
 
 model PlatformSetting {

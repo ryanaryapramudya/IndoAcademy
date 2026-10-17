@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationService } from '../notification/notification.service';
 import { CreateSectionDto } from './dto/create-section.dto';
 import { UpdateSectionDto } from './dto/update-section.dto';
 import { CreateLessonDto } from './dto/create-lesson.dto';
@@ -7,7 +8,10 @@ import { UpdateLessonDto } from './dto/update-lesson.dto';
 
 @Injectable()
 export class LessonService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificationService: NotificationService,
+  ) {}
 
   // --- SECTION CRUD ---
   async createSection(tenantId: string, role: string, dto: CreateSectionDto) {
@@ -450,7 +454,7 @@ export class LessonService {
 
           const tenantId = user?.tenantId || course?.tenantId || 'default';
 
-          await this.prisma.certificate.create({
+          const autoCert = await this.prisma.certificate.create({
             data: {
               tenantId,
               userId,
@@ -460,6 +464,26 @@ export class LessonService {
               filePath: `certificates/${certificateNumber}`,
             },
           });
+
+          // Notifikasi: sertifikat terbit otomatis (idempoten via sourceId)
+          try {
+            const certCourse = await this.prisma.course.findUnique({
+              where: { id: courseId },
+              select: { title: true },
+            });
+            await this.notificationService.notify({
+              userId,
+              type: 'certificate_issued',
+              title: `Sertifikat ${certCourse?.title ?? 'kelas'} sudah terbit`,
+              body: `Selamat! Kamu telah menyelesaikan kelas ${certCourse?.title ?? 'ini'}. Sertifikatmu sudah tersimpan di dompet sertifikat.`,
+              actionUrl: '/certificates',
+              courseId,
+              tenantId,
+              sourceId: autoCert.id,
+            });
+          } catch (notifyErr) {
+            console.error('Gagal membuat notifikasi sertifikat:', notifyErr);
+          }
         }
       }
     } catch (err) {
