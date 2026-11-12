@@ -252,7 +252,7 @@ export default function AvatarCropModal({
           <div className="flex items-center justify-between text-xs font-black text-slate-700">
             <span className="flex items-center gap-1.5">
               <ZoomIn size={14} className="text-blue-600" />
-              <span>Perbesar / Perkecil</span>
+              <span>Atur ukuran</span>
             </span>
             <span className="text-blue-700 font-mono font-bold">{Math.round(zoom * 100)}%</span>
           </div>
@@ -316,7 +316,7 @@ export default function AvatarCropModal({
             ) : (
               <Check size={16} strokeWidth={3} />
             )}
-            <span>{isSaving ? 'Menyimpan...' : 'Terapkan & Simpan'}</span>
+            <span>{isSaving ? 'Menyimpan...' : 'Simpan'}</span>
           </button>
         </div>
 

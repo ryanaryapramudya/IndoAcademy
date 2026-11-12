@@ -6,12 +6,235 @@ import { UpdateSectionDto } from './dto/update-section.dto';
 import { CreateLessonDto } from './dto/create-lesson.dto';
 import { UpdateLessonDto } from './dto/update-lesson.dto';
 
+interface LessonQuizInput {
+  instructions?: string;
+  passingGrade?: number;
+  timerMinutes?: number | null;
+  maxAttempts?: number;
+  allowRetryAfterComplete?: boolean;
+  dueDate?: string | null;
+  latePolicy?: string;
+  questions?: Array<{
+    id?: string;
+    questionText: string;
+    options: string[];
+    optionIds?: (string | null)[];
+    correctOptionIndex: number;
+    explanation?: string;
+  }>;
+}
+
 @Injectable()
 export class LessonService {
   constructor(
     private prisma: PrismaService,
     private notificationService: NotificationService,
   ) {}
+
+  // Slug lesson harus unik di dalam satu course (lesson terhubung ke course
+  // lewat section, bukan kolom courseId langsung). Bila slug sudah dipakai
+  // lesson lain di course yang sama, tambahkan suffix -2, -3, ... sampai bebas.
+  private async ensureUniqueSlug(
+    courseId: string,
+    baseSlug: string,
+    excludeLessonId?: string,
+  ): Promise<string> {
+    const existing = await this.prisma.lesson.findMany({
+      where: {
+        section: { courseId },
+        deletedAt: null,
+        ...(excludeLessonId ? { id: { not: excludeLessonId } } : {}),
+      },
+      select: { slug: true },
+    });
+    const used = new Set(existing.map((l) => l.slug));
+    if (!used.has(baseSlug)) {
+      return baseSlug;
+    }
+    let n = 2;
+    while (used.has(`${baseSlug}-${n}`)) {
+      n++;
+    }
+    return `${baseSlug}-${n}`;
+  }
+
+
+  // --- QUIZ SYNC (D2 service-layer write-through) ---
+  // Form lesson kuis mengirim field kuis di content JSON. Service mengubahnya
+  // menjadi Quiz row tertaut (lessonId) dalam transaksi yang sama, dan
+  // menyimpan content lesson HANYA {instructions} — soal/kunci tidak lagi
+  // tersimpan di lesson, sehingga tidak bocor lewat payload findOne.
+  private parseLessonQuizContent(content: any): LessonQuizInput | null {
+    let parsed: any = null;
+    if (typeof content === 'string') {
+      try {
+        parsed = JSON.parse(content);
+      } catch {
+        return null;
+      }
+    } else if (content && typeof content === 'object') {
+      parsed = content;
+    } else {
+      return null;
+    }
+    if (!parsed || typeof parsed !== 'object') return null;
+    // Hanya sync bila payload memang membawa field kuis — update parsial dari
+    // jalur lain tidak boleh menyentuh Quiz.
+    const hasQuizKey =
+      'questions' in parsed || 'passingGrade' in parsed || 'timerMinutes' in parsed ||
+      'maxAttempts' in parsed || 'allowRetryAfterComplete' in parsed || 'dueDate' in parsed || 'latePolicy' in parsed;
+    if (!hasQuizKey) return null;
+    return parsed;
+  }
+
+  // Upsert Quiz milik lesson + diff soal by-id. Dijalankan dalam transaksi
+  // pemanggil (tx). Perubahan skalar saja tidak menyentuh soal sama sekali.
+  private async syncLessonQuiz(
+    tx: any,
+    lesson: { id: string; title: string },
+    courseId: string,
+    data: LessonQuizInput,
+  ) {
+    const scalars = {
+      title: lesson.title,
+      timer: data.timerMinutes ?? null,
+      passingGrade: data.passingGrade ?? 75,
+      maxAttempts: data.maxAttempts ?? 0,
+      allowRetryAfterComplete: data.allowRetryAfterComplete ?? true,
+      dueDate: data.dueDate ? new Date(data.dueDate) : null,
+      latePolicy: data.latePolicy === 'reject' ? 'reject' : 'accept-marked',
+    };
+    let quiz = await tx.quiz.findFirst({
+      where: { lessonId: lesson.id, deletedAt: null },
+      include: { questions: { orderBy: { order: 'asc' }, include: { answers: true } } },
+    });
+    if (!quiz) {
+      quiz = await tx.quiz.create({
+        data: { lessonId: lesson.id, courseId, ...scalars },
+      });
+      const questions = data.questions ?? [];
+      for (let i = 0; i < questions.length; i++) {
+        const q = questions[i];
+        const created = await tx.quizQuestion.create({
+          data: {
+            quizId: quiz.id,
+            questionText: q.questionText ?? '',
+            questionType: 'multiple_choice',
+            points: 10,
+            explanation: q.explanation ?? null,
+            order: i,
+          },
+        });
+        const answers = (q.options ?? []).map((text, j) => ({
+          questionId: created.id,
+          answerText: text ?? '',
+          isCorrect: j === q.correctOptionIndex,
+        }));
+        if (answers.length > 0) await tx.quizAnswer.createMany({ data: answers });
+      }
+      return quiz;
+    }
+    // Update skalar hanya yang berubah
+    const changes: any = {};
+    if (quiz.title !== scalars.title) changes.title = scalars.title;
+    if ((quiz.timer ?? null) !== scalars.timer) changes.timer = scalars.timer;
+    if (quiz.passingGrade !== scalars.passingGrade) changes.passingGrade = scalars.passingGrade;
+    if (quiz.maxAttempts !== scalars.maxAttempts) changes.maxAttempts = scalars.maxAttempts;
+    if (quiz.allowRetryAfterComplete !== scalars.allowRetryAfterComplete) changes.allowRetryAfterComplete = scalars.allowRetryAfterComplete;
+    const oldDue = quiz.dueDate ? new Date(quiz.dueDate).getTime() : null;
+    const newDue = scalars.dueDate ? scalars.dueDate.getTime() : null;
+    if (oldDue !== newDue) changes.dueDate = scalars.dueDate;
+    if (quiz.latePolicy !== scalars.latePolicy) changes.latePolicy = scalars.latePolicy;
+    if (Object.keys(changes).length > 0) {
+      await tx.quiz.update({ where: { id: quiz.id }, data: changes });
+    }
+    // Diff soal — HANYA bila questions dikirim. Update dengan questions: []
+    // TIDAK menghapus soal yang ada (pengaman: fetch kuis yang gagal di form
+    // edit tidak boleh memusnahkan kuis; hapus soal dilakukan satu per satu).
+    if (!data.questions) return quiz;
+    if (data.questions.length === 0 && (quiz.questions ?? []).length > 0) return quiz;
+    const incoming = data.questions;
+    const existingById = new Map<string, any>((quiz.questions ?? []).map((q: any) => [q.id, q]));
+    const incomingIds = new Set(incoming.filter((q) => !!q.id).map((q) => q.id as string));
+    for (const q of quiz.questions ?? []) {
+      if (!incomingIds.has(q.id)) {
+        await tx.quizQuestion.delete({ where: { id: q.id } });
+      }
+    }
+    for (let i = 0; i < incoming.length; i++) {
+      const q = incoming[i];
+      if (q.id && existingById.has(q.id)) {
+        const ex = existingById.get(q.id);
+        const qChanges: any = {};
+        if (ex.questionText !== (q.questionText ?? '')) qChanges.questionText = q.questionText ?? '';
+        if ((ex.explanation ?? null) !== (q.explanation ?? null)) qChanges.explanation = q.explanation ?? null;
+        if (ex.order !== i) qChanges.order = i;
+        if (Object.keys(qChanges).length > 0) {
+          await tx.quizQuestion.update({ where: { id: ex.id }, data: qChanges });
+        }
+        const exAnswers = ex.answers ?? [];
+        const byId = new Map<string, any>(exAnswers.map((a: any) => [a.id, a]));
+        const hasOptIds = Array.isArray(q.optionIds) && q.optionIds.length > 0;
+        if (hasOptIds) {
+          const incomingOptIds = new Set((q.optionIds as (string | null)[]).filter((id): id is string => !!id));
+          for (const a of exAnswers) {
+            if (!incomingOptIds.has(a.id)) await tx.quizAnswer.delete({ where: { id: a.id } });
+          }
+        }
+        const opts = q.options ?? [];
+        for (let j = 0; j < opts.length; j++) {
+          const optId = hasOptIds ? (q.optionIds as (string | null)[])[j] : undefined;
+          const shouldCorrect = j === q.correctOptionIndex;
+          if (optId && byId.has(optId)) {
+            const a = byId.get(optId);
+            const aChanges: any = {};
+            if (a.answerText !== (opts[j] ?? '')) aChanges.answerText = opts[j] ?? '';
+            if (a.isCorrect !== shouldCorrect) aChanges.isCorrect = shouldCorrect;
+            if (Object.keys(aChanges).length > 0) {
+              await tx.quizAnswer.update({ where: { id: a.id }, data: aChanges });
+            }
+          } else if (!hasOptIds && exAnswers[j]) {
+            // Fallback posisional (payload legacy tanpa optionIds)
+            const a = exAnswers[j];
+            const aChanges: any = {};
+            if (a.answerText !== (opts[j] ?? '')) aChanges.answerText = opts[j] ?? '';
+            if (a.isCorrect !== shouldCorrect) aChanges.isCorrect = shouldCorrect;
+            if (Object.keys(aChanges).length > 0) {
+              await tx.quizAnswer.update({ where: { id: a.id }, data: aChanges });
+            }
+          } else {
+            await tx.quizAnswer.create({
+              data: { questionId: ex.id, answerText: opts[j] ?? '', isCorrect: shouldCorrect },
+            });
+          }
+        }
+        // Fallback posisional: opsi menyusut -> hapus jawaban lebih
+        if (!hasOptIds && exAnswers.length > opts.length) {
+          for (let j = opts.length; j < exAnswers.length; j++) {
+            await tx.quizAnswer.delete({ where: { id: exAnswers[j].id } });
+          }
+        }
+      } else {
+        const created = await tx.quizQuestion.create({
+          data: {
+            quizId: quiz.id,
+            questionText: q.questionText ?? '',
+            questionType: 'multiple_choice',
+            points: 10,
+            explanation: q.explanation ?? null,
+            order: i,
+          },
+        });
+        const answers = (q.options ?? []).map((text, j) => ({
+          questionId: created.id,
+          answerText: text ?? '',
+          isCorrect: j === q.correctOptionIndex,
+        }));
+        if (answers.length > 0) await tx.quizAnswer.createMany({ data: answers });
+      }
+    }
+    return quiz;
+  }
 
   // --- SECTION CRUD ---
   async createSection(tenantId: string, role: string, dto: CreateSectionDto) {
@@ -89,13 +312,28 @@ export class LessonService {
       throw new ForbiddenException('Akses ditolak');
     }
 
-    const created = await this.prisma.lesson.create({
-      data: {
-        ...dto,
-        duration: dto.duration ?? 600,
-        order: dto.order ?? 1,
-        releaseDate: dto.releaseDate ? new Date(dto.releaseDate) : null,
-      },
+    const uniqueSlug = await this.ensureUniqueSlug(section.courseId, dto.slug);
+
+    // D2: lesson kuis -> buat Quiz row tertaut dalam transaksi yang sama.
+    // Content lesson hanya menyimpan instructions (soal/kunci pindah ke Quiz).
+    const quizData = dto.type === 'quiz' ? this.parseLessonQuizContent(dto.content) : null;
+    const lessonData: any = {
+      ...dto,
+      slug: uniqueSlug,
+      duration: dto.duration ?? 600,
+      order: dto.order ?? 1,
+      releaseDate: dto.releaseDate ? new Date(dto.releaseDate) : null,
+    };
+    if (quizData) {
+      lessonData.content = JSON.stringify({ instructions: quizData.instructions ?? '' });
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const lesson = await tx.lesson.create({ data: lessonData });
+      if (quizData) {
+        await this.syncLessonQuiz(tx, lesson, section.courseId, quizData);
+      }
+      return lesson;
     });
 
     await this.recalculateCourseDuration(section.courseId);
@@ -116,13 +354,70 @@ export class LessonService {
       throw new ForbiddenException('Akses ditolak');
     }
 
-    const updated = await this.prisma.lesson.update({
-      where: { id },
-      data: {
-        ...dto,
-        releaseDate: dto.releaseDate ? new Date(dto.releaseDate) : undefined,
-      },
+    const updateData: UpdateLessonDto = { ...dto };
+    if (dto.slug) {
+      updateData.slug = await this.ensureUniqueSlug(
+        lesson.section.courseId,
+        dto.slug,
+        id,
+      );
+    }
+
+    // D2: lesson kuis -> sync Quiz row tertaut (upsert + diff soal by-id).
+    // Bila tipe berubah dari quiz ke non-quiz, Quiz ikutannya di-soft-delete.
+    const effectiveType = (dto as any).type ?? lesson.type;
+    const quizData = effectiveType === 'quiz' ? this.parseLessonQuizContent((updateData as any).content) : null;
+    if (quizData) {
+      (updateData as any).content = JSON.stringify({ instructions: quizData.instructions ?? '' });
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const l = await tx.lesson.update({
+        where: { id },
+        data: {
+          ...updateData,
+          releaseDate: dto.releaseDate ? new Date(dto.releaseDate) : undefined,
+        },
+      });
+      if (quizData) {
+        await this.syncLessonQuiz(tx, l, lesson.section.courseId, quizData);
+      } else if (lesson.type === 'quiz' && effectiveType !== 'quiz') {
+        await tx.quiz.updateMany({
+          where: { lessonId: id, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+      }
+      return l;
     });
+
+    // Sinkronkan tenggat + flag gating + kebijakan keterlambatan assignment bridge dari lesson
+    // (termasuk ke null / OFF). Row assignment dibuat malas (lazy) saat
+    // submit pertama, jadi updateMany aman bila row belum ada. Hanya bila
+    // content membawa key-nya — lesson lama tanpa key tidak mengubah nilai
+    // yang sudah ada.
+    if (updated.type === 'assignment' && updated.content) {
+      try {
+        const parsed = JSON.parse(updated.content);
+        if (parsed && ('dueDate' in parsed || 'requireGrading' in parsed || 'latePolicy' in parsed)) {
+          await this.prisma.assignment.updateMany({
+            where: { id: updated.id },
+            data: {
+              ...('dueDate' in parsed
+                ? { dueDate: parsed.dueDate ? new Date(parsed.dueDate) : null }
+                : {}),
+              ...('requireGrading' in parsed
+                ? { requireGrading: parsed.requireGrading === true }
+                : {}),
+              ...('latePolicy' in parsed
+                ? { latePolicy: parsed.latePolicy === 'reject' ? 'reject' : 'accept-marked' }
+                : {}),
+            },
+          });
+        }
+      } catch (_) {
+        // content bukan JSON valid — assignment tidak disentuh
+      }
+    }
 
     if (lesson.section?.courseId) {
       await this.recalculateCourseDuration(lesson.section.courseId);
@@ -149,6 +444,14 @@ export class LessonService {
       where: { id },
       data: { deletedAt: new Date() },
     });
+
+    // D2: lesson kuis dihapus -> Quiz miliknya ikut soft-delete
+    if (lesson.type === 'quiz') {
+      await this.prisma.quiz.updateMany({
+        where: { lessonId: id, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+    }
 
     if (lesson.section?.courseId) {
       await this.recalculateCourseDuration(lesson.section.courseId);

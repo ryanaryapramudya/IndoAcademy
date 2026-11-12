@@ -33,6 +33,7 @@ interface AttemptResult {
   id: string;
   score: number;
   isPassed: boolean;
+  isLate?: boolean;
 }
 
 function errMsg(err: any): string {
@@ -196,7 +197,7 @@ export default function QuizPlayPage() {
                     <span className="flex-shrink-0 w-8 h-8 rounded-xl bg-indigo-600 text-white text-sm font-extrabold flex items-center justify-center">
                       {idx + 1}
                     </span>
-                    <p className="font-semibold text-slate-900 leading-relaxed pt-1">{q.questionText}</p>
+                    <div className="font-semibold text-slate-900 leading-relaxed pt-1 [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded-lg [&_table]:w-full [&_table]:border-collapse [&_table]:text-base [&_table]:font-normal [&_th]:border [&_td]:border [&_th]:border-slate-300 [&_td]:border-slate-300 [&_th]:px-3 [&_td]:px-3 [&_th]:py-2 [&_td]:py-2 [&_th]:bg-slate-100 [&_th]:text-left [&_th]:font-bold [&_td]:align-top dark:[&_th]:border-slate-700 dark:[&_td]:border-slate-700 dark:[&_th]:bg-slate-800" dangerouslySetInnerHTML={{ __html: q.questionText || '' }} />
                   </div>
 
                   {q.questionType === 'essay' ? (
@@ -258,6 +259,13 @@ export default function QuizPlayPage() {
             <p className={`font-bold text-sm mb-2 ${result.isPassed ? 'text-emerald-600' : 'text-amber-600'}`}>
               {result.isPassed ? `Lulus! Melewati batas ${quiz.passingGrade}.` : `Belum lulus. Batas kelulusan ${quiz.passingGrade}.`}
             </p>
+            {result.isLate && (
+              <p className="mb-2">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 text-xs font-black uppercase tracking-wider">
+                  Terlambat
+                </span>
+              </p>
+            )}
             <p className="text-slate-500 text-sm mb-8">{quiz.title}</p>
             <div className="flex gap-3 justify-center flex-wrap">
               <Link

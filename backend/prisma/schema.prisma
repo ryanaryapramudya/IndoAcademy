@@ -119,7 +119,6 @@ model Tenant {
 
   // Relations
   users            User[]
-  courseCategories CourseCategory[]
   learningPaths    LearningPath[]
   courses          Course[]
   batches          Batch[]
@@ -170,17 +169,14 @@ model User {
 
 model CourseCategory {
   id        String   @id @default(uuid())
-  tenantId  String
   name      String
-  slug      String
+  slug      String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   // Relations
-  tenant    Tenant   @relation(fields: [tenantId], references: [id])
   courses   Course[]
 
-  @@unique([tenantId, slug])
   @@map("course_categories")
 }
 
@@ -238,14 +234,14 @@ model LearningPathEnrollment {
 model Course {
   id                 String           @id @default(uuid())
   tenantId           String
-  categoryId         String
+  categoryId         String?
   title              String
   slug               String
   thumbnailPath      String?
   bannerPath         String?
-  trailerYoutubeId   String?
   description        String?          @db.Text
   learningObjectives Json?            // string[]
+  targetAudience     Json?            // string[]
   prerequisites      Json?            // string[]
   faqs               Json?            // { question, answer }[]
   level              CourseLevel      @default(beginner)
@@ -261,7 +257,7 @@ model Course {
 
   // Relations
   tenant             Tenant               @relation(fields: [tenantId], references: [id])
-  category           CourseCategory       @relation(fields: [categoryId], references: [id])
+  category           CourseCategory?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   instructor         User?                @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: SetNull)
   learningPathCourses LearningPathCourse[]
   sections           CourseSection[]
@@ -324,6 +320,7 @@ model Lesson {
   lessonProgresses      LessonProgress[]
   bookmarks             Bookmark[]
   notes                 Note[]
+  quiz                  Quiz?
 
   @@map("lessons")
 }
@@ -423,8 +420,11 @@ model Assignment {
   title          String
   instruction    String         @db.Text
   attachmentPath String?
-  dueDate        DateTime
+  dueDate        DateTime?
   maxGrade       Int            @default(100)
+  maxAttempts    Int?
+  requireGrading Boolean @default(false)
+  latePolicy     String @default("accept-marked")
   rubric         Json?
   submissionType SubmissionType @default(any)
   createdAt      DateTime       @default(now())
@@ -451,6 +451,8 @@ model AssignmentSubmission {
   mentorFeedback         String?          @db.Text
   feedbackAttachmentPath String?
   status                 SubmissionStatus @default(pending)
+  attemptCount           Int            @default(1)
+  isLate               Boolean        @default(false)
   createdAt              DateTime         @default(now())
   updatedAt              DateTime         @updatedAt
 
@@ -469,14 +471,19 @@ model Quiz {
   timer             Int?     // in minutes
   passingGrade      Int      @default(75)
   maxAttempts       Int      @default(3)
+  allowRetryAfterComplete Boolean @default(true)
   isRandomQuestions Boolean  @default(false)
   isRandomAnswers   Boolean  @default(false)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   deletedAt         DateTime?
+  lessonId          String?  @unique
+  dueDate           DateTime?
+  latePolicy        String   @default("accept-marked")
 
   // Relations
   course            Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson            Lesson?        @relation(fields: [lessonId], references: [id], onDelete: SetNull)
   questions         QuizQuestion[]
   attempts          QuizAttempt[]
 
@@ -527,6 +534,7 @@ model QuizAttempt {
   submittedAt   DateTime?
   isPassed      Boolean           @default(false)
   status        QuizAttemptStatus @default(in_progress)
+  isLate        Boolean           @default(false)
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
 

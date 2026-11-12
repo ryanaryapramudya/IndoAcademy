@@ -320,8 +320,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       onClick={() => { setAvatarOpen(false); router.push('/profile'); }}
                       className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
                     >
-                      <User size={16} className="text-slate-400" />
-                      Profil Saya
+                      <Settings size={16} className="text-slate-400" />
+                      Pengaturan
                     </button>
                     <button
                       onClick={() => { setAvatarOpen(false); handleOpenLogoutModal(); }}

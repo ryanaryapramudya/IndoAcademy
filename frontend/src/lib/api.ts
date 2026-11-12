@@ -57,16 +57,26 @@ api.interceptors.response.use(
             }
             return api(originalRequest);
           } catch (refreshError) {
-            // Jika refresh token juga gagal/kedaluwarsa, hapus semua token dan redirect ke login
+            // Jika refresh token juga gagal/kedaluwarsa, hapus semua token
+            // Redirect ke login hanya kalau bukan endpoint publik
             localStorage.removeItem('accessToken');
             localStorage.removeItem('refreshToken');
-            window.location.href = '/login';
+            const url = originalRequest.url || '';
+            const isPublic = url.includes('/public/') || url.includes('/auth/profile') || url.includes('/auth/refresh');
+            if (!isPublic) {
+              window.location.href = '/login';
+            }
             return Promise.reject(refreshError);
           }
         } else {
-          // Jika tidak ada refresh token, langsung bersihkan storage dan redirect
+          // Jika tidak ada refresh token, cek apakah ini endpoint publik
+          // Kalau publik, jangan redirect ke login (guest boleh akses)
+          const url = originalRequest.url || '';
+          const isPublic = url.includes('/public/') || url.includes('/auth/profile') || url.includes('/auth/refresh');
           localStorage.removeItem('accessToken');
-          window.location.href = '/login';
+          if (!isPublic) {
+            window.location.href = '/login';
+          }
         }
       }
     }

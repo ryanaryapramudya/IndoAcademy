@@ -64,18 +64,19 @@ export default function PublicProfilePage() {
     const fetchPublicProfile = async () => {
       try {
         const res = await api.get(`/auth/public-profile/${userId}`);
-        if (!res.data || res.data.isPublic === false) {
-          // Jika private, langsung redirect ke halaman utama (index)
-          router.replace('/');
-          return;
-        }
         setProfile(res.data);
         if (res.data?.name) {
-          document.title = `${res.data.name} - Portofolio Siswa & Kredensial | EduFlow`;
+          document.title = `${res.data.name} - Portofolio | IndoAcademy`;
         }
       } catch (err: any) {
-        // Jika profil tidak ditemukan atau error, langsung redirect ke index
-        router.replace('/');
+        const status = err.response?.status;
+        if (status === 404) {
+          setError('not_found');
+        } else if (status === 403) {
+          setError('private');
+        } else {
+          setError('error');
+        }
       } finally {
         setLoading(false);
       }
@@ -84,7 +85,7 @@ export default function PublicProfilePage() {
     fetchPublicProfile();
   }, [userId, router]);
 
-  if (loading || !profile || !profile.isPublic) {
+  if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-blue-50/70 via-[#f8fafc] to-[#eff6ff] flex items-center justify-center p-6">
         <div className="flex flex-col items-center gap-3">
@@ -96,6 +97,58 @@ export default function PublicProfilePage() {
       </div>
     );
   }
+  // ERROR STATES
+  if (error === 'not_found') {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-[24px] p-10 text-center shadow-[0_4px_16px_rgba(0,0,0,0.04)] border border-[#eef2f7]">
+          <div className="w-20 h-20 rounded-full bg-[#f1f5f9] flex items-center justify-center mx-auto mb-6">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+          </div>
+          <h1 className="text-[22px] font-extrabold text-[#1e293b] mb-3">Profil Tidak Ditemukan</h1>
+          <p className="text-[15px] text-slate-500 font-medium leading-relaxed mb-8">Pengguna dengan nama ini tidak ditemukan atau sudah dihapus.</p>
+          <Link href="/" className="inline-block bg-[#0f172a] text-white font-extrabold text-[15px] px-8 py-3.5 rounded-full no-underline hover:bg-[#1e293b] transition-colors">Kembali ke Beranda</Link>
+        </div>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-[24px] p-10 text-center shadow-[0_4px_16px_rgba(0,0,0,0.04)] border border-[#eef2f7]">
+          <h1 className="text-[22px] font-extrabold text-[#1e293b] mb-3">Gagal Memuat Profil</h1>
+          <p className="text-[15px] text-slate-500 font-medium leading-relaxed mb-8">Terjadi kesalahan saat memuat profil. Silakan coba lagi.</p>
+          <Link href="/" className="inline-block bg-[#0f172a] text-white font-extrabold text-[15px] px-8 py-3.5 rounded-full no-underline hover:bg-[#1e293b] transition-colors">Kembali ke Beranda</Link>
+        </div>
+      </div>
+    );
+  }
+  // PRIVATE PROFILE VIEW
+  if (profile.isPublic === false) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-[24px] p-10 text-center shadow-[0_4px_16px_rgba(0,0,0,0.04)] border border-[#eef2f7]">
+          <div className="w-20 h-20 rounded-full bg-[#f1f5f9] flex items-center justify-center mx-auto mb-6">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2">
+              <rect x="4" y="10" width="16" height="11" rx="2" />
+              <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+            </svg>
+          </div>
+          <h1 className="text-[22px] font-extrabold text-[#1e293b] mb-3">Profil Private</h1>
+          <p className="text-[15px] text-slate-500 font-medium leading-relaxed mb-8">
+            {profile.name} mengatur profilnya sebagai private. Hanya informasi terbatas yang bisa dilihat.
+          </p>
+          <Link
+            href="/"
+            className="inline-block bg-[#0f172a] text-white font-extrabold text-[15px] px-8 py-3.5 rounded-full no-underline hover:bg-[#1e293b] transition-colors"
+          >
+            Kembali ke Beranda
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   // PUBLIC PROFILE VIEW
   // Universal: institusi hanya ditampilkan bila user punya tenant
   const tenantName = profile.tenant?.name;

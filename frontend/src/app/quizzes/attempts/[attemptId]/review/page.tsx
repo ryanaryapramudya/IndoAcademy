@@ -32,6 +32,7 @@ interface Review {
   id: string;
   score: number;
   isPassed: boolean;
+  isLate?: boolean;
   quiz: { title: string; passingGrade: number };
   details: ReviewDetail[];
 }
@@ -92,6 +93,11 @@ export default function QuizReviewPage() {
                   {review.isPassed ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
                   {review.isPassed ? `Lulus (≥ ${review.quiz.passingGrade})` : `Belum lulus (≥ ${review.quiz.passingGrade})`}
                 </span>
+                {review.isLate && (
+                  <span className="inline-flex items-center text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-700">
+                    Terlambat
+                  </span>
+                )}
               </div>
             </div>
 
@@ -103,7 +109,7 @@ export default function QuizReviewPage() {
                       {idx + 1}
                     </span>
                     <div className="pt-1">
-                      <p className="font-semibold text-slate-900 leading-relaxed">{d.question.questionText}</p>
+                      <div className="font-semibold text-slate-900 leading-relaxed [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded-lg [&_table]:w-full [&_table]:border-collapse [&_table]:text-base [&_table]:font-normal [&_th]:border [&_td]:border [&_th]:border-slate-300 [&_td]:border-slate-300 [&_th]:px-3 [&_td]:px-3 [&_th]:py-2 [&_td]:py-2 [&_th]:bg-slate-100 [&_th]:text-left [&_th]:font-bold [&_td]:align-top dark:[&_th]:border-slate-700 dark:[&_td]:border-slate-700 dark:[&_th]:bg-slate-800" dangerouslySetInnerHTML={{ __html: d.question.questionText || '' }} />
                       <span className="inline-flex items-center gap-1.5 mt-1.5 text-xs font-bold">
                         {d.isCorrect ? (
                           <span className="inline-flex items-center gap-1 text-emerald-600"><CheckCircle2 className="w-3.5 h-3.5" /> Benar</span>

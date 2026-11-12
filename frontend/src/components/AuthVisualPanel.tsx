@@ -1,4 +1,5 @@
 
+import Link from 'next/link';
 import { AUTH_CHARACTER } from '@/lib/auth-character';
 import { AUTH_ICON_TOGA, AUTH_ICON_STAR, AUTH_ICON_BOOK } from '@/lib/auth-icons';
 
@@ -21,11 +22,13 @@ export default function AuthVisualPanel() {
       <div aria-hidden="true" className="absolute rounded-full pointer-events-none" style={{ width: 220, height: 220, bottom: -80, left: -60, background: '#F97316', opacity: 0.14 }} />
 
       <div className="relative w-full max-w-[520px] mx-auto">
-        <img
-          src="/logo-square.svg"
-          alt="IndoAcademy"
-          className="w-[190px] h-auto mb-10 auth-enter"
-        />
+        <Link href="/" aria-label="Ke Beranda">
+          <img
+            src="/logo-square.svg"
+            alt="IndoAcademy"
+            className="w-[190px] h-auto mb-10 auth-enter cursor-pointer hover:opacity-90 transition-opacity"
+          />
+        </Link>
 
         <h1 className="text-[30px] xl:text-[36px] font-extrabold text-[#0B2447] leading-[1.18] tracking-tight mb-4 auth-enter" style={{ animationDelay: '.08s' }}>
           Mulai Belajar dalam

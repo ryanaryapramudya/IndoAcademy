@@ -45,6 +45,25 @@ export class QuizService {
     return quiz;
   }
 
+  // --- AMBIL KUIS MILIK LESSON (untuk form edit lesson kuis D2) ---
+  async getQuizByLessonId(lessonId: string, user: { id: string; role: string; tenantId: string | null }) {
+    const quiz = await this.prisma.quiz.findFirst({
+      where: { lessonId, deletedAt: null },
+      include: {
+        course: { select: { id: true, tenantId: true, instructorId: true } },
+        questions: {
+          orderBy: { order: 'asc' },
+          include: { answers: true },
+        },
+      },
+    });
+    if (!quiz) {
+      throw new NotFoundException('Kuis untuk materi ini tidak ditemukan');
+    }
+    this.assertManageAccess(quiz.course, user);
+    return quiz;
+  }
+
   // --- START ATTEMPT ---
   async startAttempt(quizId: string, userId: string) {
     const quiz = await this.prisma.quiz.findUnique({
@@ -63,6 +82,27 @@ export class QuizService {
     });
     if (!enrollment) {
       throw new ForbiddenException('Anda tidak terdaftar di kelas kuis ini');
+    }
+
+    // Enforcement tenggat (paralel tugas): kebijakan tolak = cegah SEBELUM
+    // attempt tercipta, sehingga kuota maxAttempts tidak terbakar.
+    if (quiz.dueDate && quiz.latePolicy === 'reject' && new Date() > new Date(quiz.dueDate)) {
+      throw new ForbiddenException(
+        `Tenggat kuis ini sudah lewat (${new Date(quiz.dueDate).toLocaleString('id-ID')}). Pengerjaan terlambat tidak diterima.`,
+      );
+    }
+
+    // Kunci ulang setelah selesai: bila instruktur mematikan "boleh mengulang
+    // setelah selesai" dan lesson ini sudah complete, tolak attempt baru
+    // (UI juga menyembunyikan Coba Lagi; ini enforcement server-nya).
+    if (quiz.lessonId && quiz.allowRetryAfterComplete === false) {
+      const done = await this.prisma.lessonProgress.findFirst({
+        where: { lessonId: quiz.lessonId, userId, isCompleted: true },
+        select: { id: true },
+      });
+      if (done) {
+        throw new ForbiddenException('Kuis ini sudah selesai dan tidak dapat diulang lagi.');
+      }
     }
 
     // Hitung jumlah attempt yang sudah dilakukan
@@ -115,6 +155,18 @@ export class QuizService {
 
     const quiz = attempt.quiz;
     const questions = quiz.questions;
+
+    // Enforcement tenggat, cek ulang (paralel tugas): tenggat bisa lewat di
+    // tengah pengerjaan. Bila kebijakan tolak, hapus attempt in_progress ini
+    // agar kuota tidak terbakar dan tidak tersisa attempt zombie.
+    const submitNow = new Date();
+    const isOverdue = !!quiz.dueDate && submitNow > new Date(quiz.dueDate);
+    if (isOverdue && quiz.latePolicy === 'reject') {
+      await this.prisma.quizAttempt.delete({ where: { id: attemptId } });
+      throw new ForbiddenException(
+        `Tenggat kuis ini sudah lewat (${new Date(quiz.dueDate as any).toLocaleString('id-ID')}). Pengerjaan terlambat tidak diterima.`,
+      );
+    }
     let correctCount = 0;
     const totalQuestions = questions.length;
 
@@ -193,14 +245,15 @@ export class QuizService {
     const score = totalQuestions > 0 ? (correctCount / totalQuestions) * 100 : 0;
     const isPassed = score >= quiz.passingGrade;
 
-    // Update status attempt
+    // Update status attempt (isLate mencerminkan pengumpulan TERAKHIR)
     return this.prisma.quizAttempt.update({
       where: { id: attemptId },
       data: {
         score,
         isPassed,
         status: 'completed',
-        submittedAt: new Date(),
+        submittedAt: submitNow,
+        isLate: isOverdue,
       },
     });
   }
@@ -270,12 +323,13 @@ export class QuizService {
       if (courseId) {
         courseIds = courseIds.filter((id) => id === courseId);
       }
-      return this.prisma.quiz.findMany({
+      const learnerQuizzes = await this.prisma.quiz.findMany({
         where: { courseId: { in: courseIds }, deletedAt: null },
-        include: { course: { select: { id: true, title: true } } },
+        include: { course: { select: { id: true, title: true } }, _count: { select: { questions: true } } },
       });
+      return learnerQuizzes.map(({ _count, ...rest }) => ({ ...rest, questionsCount: _count.questions }));
     }
-    return this.prisma.quiz.findMany({
+    const tenantQuizzes = await this.prisma.quiz.findMany({
       where: {
         course: {
           tenantId,
@@ -283,8 +337,9 @@ export class QuizService {
         deletedAt: null,
         ...(courseId ? { courseId } : {}),
       },
-      include: { course: { select: { id: true, title: true } } },
+      include: { course: { select: { id: true, title: true } }, _count: { select: { questions: true } } },
     });
+    return tenantQuizzes.map(({ _count, ...rest }) => ({ ...rest, questionsCount: _count.questions }));
   }
 
   // --- AKSES MANAJEMEN KUIS (instructor / tenant_admin / super_admin) ---

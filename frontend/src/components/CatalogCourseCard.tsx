@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BookOpen, Clock, Users, Building2, Loader2, ArrowRight, Play } from 'lucide-react';
+import { BookOpen, Clock, Users, Building2, Loader2, ArrowRight, Play, Award } from 'lucide-react';
 
 export interface CatalogCourseData {
   id: string;
+  slug?: string;
   title: string;
   description: string | null;
   thumbnailPath: string | null;
@@ -41,12 +42,14 @@ export default function CatalogCourseCard({
   joining,
   onJoin,
   onTrailer,
+  certificateToken,
 }: {
   course: CatalogCourseData;
   enrolled: boolean;
   joining: boolean;
   onJoin: (courseId: string) => void;
   onTrailer: (course: CatalogCourseData) => void;
+  certificateToken?: string | null;
 }) {
   const router = useRouter();
   const [imgOk, setImgOk] = useState(true);
@@ -57,7 +60,10 @@ export default function CatalogCourseCard({
   const students = course._count?.courseEnrollments ?? 0;
 
   return (
-    <div className="bg-white rounded-[20px] overflow-hidden border border-[#E8EEF7] shadow-[0_8px_24px_rgba(15,35,80,0.06)] hover:shadow-[0_18px_44px_rgba(15,35,80,0.12)] hover:-translate-y-1 transition-all flex flex-col group">
+    <div
+      onClick={() => router.push(`/kelas/${course.slug || course.id}`)}
+      className="bg-white rounded-[20px] overflow-hidden border border-[#E8EEF7] shadow-[0_8px_24px_rgba(15,35,80,0.06)] hover:shadow-[0_18px_44px_rgba(15,35,80,0.12)] hover:-translate-y-1 transition-all flex flex-col group cursor-pointer"
+    >
       {/* Thumbnail: gambar asli atau gradient fallback */}
       <div
         className="relative h-[190px] overflow-hidden flex-shrink-0"
@@ -122,31 +128,32 @@ export default function CatalogCourseCard({
           </span>
         </div>
 
-        {enrolled ? (
+        {enrolled && certificateToken ? (
+          <a
+            href={`/wallet/${certificateToken}`}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full py-3 rounded-[13px] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-extrabold text-[15px] shadow-[0_8px_18px_rgba(245,158,11,0.35)] transition-all cursor-pointer flex items-center justify-center gap-2 mt-auto"
+          >
+            <Award size={16} />
+            <span>Lihat Sertifikat</span>
+          </a>
+        ) : enrolled ? (
           <button
-            onClick={() => router.push(`/kelas/${course.id}`)}
+            onClick={(e) => { e.stopPropagation(); router.push(`/kelas/${course.slug || course.id}`); }}
             className="w-full py-3 rounded-[13px] bg-green-600 hover:bg-green-700 text-white font-extrabold text-[15px] shadow-[0_8px_18px_rgba(22,163,74,0.3)] transition-all cursor-pointer flex items-center justify-center gap-2 mt-auto"
           >
             <span>Lanjut Belajar</span>
             <ArrowRight size={16} />
           </button>
         ) : (
-          <div className="flex gap-2.5 mt-auto">
-            <button
-              onClick={() => onJoin(course.id)}
-              disabled={joining}
-              className="flex-1 py-3 rounded-[13px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-extrabold text-[15px] shadow-[0_8px_18px_rgba(37,99,235,0.28)] transition-all cursor-pointer flex items-center justify-center gap-2"
-            >
-              {joining && <Loader2 size={16} className="animate-spin" />}
-              <span>{joining ? 'Memproses...' : 'Ikuti Kelas'}</span>
-            </button>
-            <button
-              onClick={() => router.push(`/kelas/${course.id}`)}
-              className="flex-1 py-3 rounded-[13px] bg-blue-50 hover:bg-blue-100 text-blue-600 font-extrabold text-[15px] transition-all cursor-pointer"
-            >
-              Lihat Detail
-            </button>
-          </div>
+          <button
+            onClick={(e) => { e.stopPropagation(); onJoin(course.id); }}
+            disabled={joining}
+            className="w-full py-3 rounded-[13px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-extrabold text-[15px] shadow-[0_8px_18px_rgba(37,99,235,0.28)] transition-all cursor-pointer flex items-center justify-center gap-2 mt-auto"
+          >
+            {joining && <Loader2 size={16} className="animate-spin" />}
+            <span>{joining ? 'Memproses...' : 'Ikuti Kelas'}</span>
+          </button>
         )}
       </div>
     </div>

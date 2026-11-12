@@ -2,9 +2,10 @@
 import React, { useState, useEffect } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import PlatformRatingPrompt from '@/components/PlatformRatingPrompt';
-import InstructorQuizManager from '@/components/InstructorQuizManager';
+import LexkitEditor from '@/components/LexkitEditor';
 import api from '@/lib/api';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { formatCourseLevel } from '@/lib/formatLevel';
 import {
@@ -34,8 +35,49 @@ import {
   Send,
   SlidersHorizontal,
   ChevronRight,
-  FolderOpen
+  FolderOpen,
+  Play,
+  Pencil,
+  Trash2,
+  ClipboardList
 } from 'lucide-react';
+
+// Komponen count-up animasi angka dari 0 (ikut pola dashboard learner)
+function CountUp({ target, duration = 1200, delay = 0 }: { target: number; duration?: number; delay?: number }) {
+  const [val, setVal] = React.useState(0);
+  React.useEffect(() => {
+    let raf: number;
+    const t0 = performance.now() + delay;
+    const tick = (t: number) => {
+      const p = Math.min(Math.max((t - t0) / duration, 0), 1);
+      setVal(Math.round(target * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration, delay]);
+  return <>{val}</>;
+}
+
+const GRADIENTS = [
+  'linear-gradient(135deg,#2563eb,#7c3aed)',
+  'linear-gradient(135deg,#0d9488,#0f766e)',
+  'linear-gradient(135deg,#7c3aed,#db2777)',
+  'linear-gradient(135deg,#ea580c,#f59e0b)',
+];
+
+function gradientFor(id: string): string {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return GRADIENTS[h % GRADIENTS.length];
+}
+
+function resolveThumb(path?: string | null): string | null {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
 
 interface Course {
   id: string;
@@ -48,6 +90,8 @@ interface Course {
   level: string;
   estimatedDuration: number;
   visibility?: string;
+  thumbnailPath?: string | null;
+  previewYoutubeId?: string | null;
   _count?: {
     courseEnrollments?: number;
     enrollments?: number;
@@ -83,11 +127,14 @@ interface Submission {
 
 export default function InstructorDashboard() {
   const { user } = useAuth();
+  const router = useRouter();
   const [courses, setCourses] = useState<Course[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'all' | 'published' | 'draft'>('all');
+  const [visibleCount, setVisibleCount] = useState(6);
+  const [trailer, setTrailer] = useState<{ title: string; yt: string } | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Quick Grading Modal State
   const [gradingSub, setGradingSub] = useState<Submission | null>(null);
@@ -128,12 +175,10 @@ export default function InstructorDashboard() {
     return acc + secLessons;
   }, 0);
 
-  const filteredCourses = courses.filter((c) => {
-    const isPublished = (c.visibility || 'public') !== 'private';
-    if (activeTab === 'published') return isPublished;
-    if (activeTab === 'draft') return !isPublished;
-    return true;
-  });
+  const PAGE_SIZE = 6;
+  const visibleCourses = courses.slice(0, visibleCount);
+  const publishedCount = courses.filter((c) => (c.visibility || 'public') !== 'private').length;
+  const draftCount = courses.filter((c) => (c.visibility || 'public') === 'private').length;
 
   const handleOpenGradeModal = (sub: Submission) => {
     setGradingSub(sub);
@@ -143,6 +188,25 @@ export default function InstructorDashboard() {
 
   const handleCloseGradeModal = () => {
     setGradingSub(null);
+  };
+
+  const handleDeleteCourse = async (courseId: string, courseTitle: string) => {
+    if (!confirm(`Apakah Anda yakin ingin menghapus kelas "${courseTitle}"?`)) return;
+    try {
+      setDeletingId(courseId);
+      await api.delete(`/courses/${courseId}`);
+      setCourses((prev) => prev.filter((c) => c.id !== courseId));
+      setToastMessage(`Kelas "${courseTitle}" berhasil dihapus.`);
+    } catch (err: any) {
+      const msg = err.response?.data?.message;
+      const text = Array.isArray(msg) ? msg.join(', ') : msg || 'Terjadi kesalahan';
+      setToastMessage(`Gagal menghapus kelas: ${text}`);
+    } finally {
+      setDeletingId(null);
+      setTimeout(() => {
+        setToastMessage(null);
+      }, 4000);
+    }
   };
 
   const handleSubmitGrade = async (e: React.FormEvent) => {
@@ -186,57 +250,41 @@ export default function InstructorDashboard() {
     return `${diffDays} hari lalu`;
   };
 
-  // 4 Bento Stat Cards with Custom Crisp Vector SVG Icons
+  // 4 Stat Cards — ikut pola dashboard learner (count-up + entrance stagger)
   const bentoStats = [
     {
       label: 'Kelas Diampu',
-      value: `${courses.length}`,
-      sub: 'Kelas kurikulum aktif',
+      value: courses.length,
       icon: (
-        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-blue-600 via-indigo-600 to-sky-400 text-white flex items-center justify-center relative shadow-lg shadow-blue-500/25 ring-4 ring-blue-50">
+        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-blue-600 via-indigo-600 to-sky-400 text-white flex items-center justify-center shadow-lg shadow-blue-500/25 ring-4 ring-blue-50">
           <IconBookGradient size={26} className="text-white drop-shadow-sm" />
-          <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center absolute top-0 right-0 border-2 border-white shadow-xs">
-            <CheckCircle2 size={11} strokeWidth={3} />
-          </div>
         </div>
       ),
     },
     {
       label: 'Total Siswa Aktif',
-      value: `${courses.reduce((acc, c) => acc + (c._count?.courseEnrollments || c._count?.enrollments || 0), 0)}`,
-      sub: 'Siswa terdaftar belajar',
+      value: courses.reduce((acc, c) => acc + (c._count?.courseEnrollments || c._count?.enrollments || 0), 0),
       icon: (
-        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-sky-500 via-blue-500 to-cyan-400 text-white flex items-center justify-center relative shadow-lg shadow-sky-500/25 ring-4 ring-sky-50">
+        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-sky-500 via-blue-500 to-cyan-400 text-white flex items-center justify-center shadow-lg shadow-sky-500/25 ring-4 ring-sky-50">
           <IconLearnersGradient size={26} className="text-white drop-shadow-sm" />
-          <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center absolute top-0 right-0 border-2 border-white shadow-xs">
-            <CheckCircle2 size={11} strokeWidth={3} />
-          </div>
         </div>
       ),
     },
     {
       label: 'Total Modul Silabus',
-      value: `${totalLessonsCount}`,
-      sub: 'Materi video, teks & kuis',
+      value: totalLessonsCount,
       icon: (
-        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-indigo-600 via-purple-600 to-sky-400 text-white flex items-center justify-center relative shadow-lg shadow-indigo-500/25 ring-4 ring-indigo-50">
+        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-indigo-600 via-purple-600 to-sky-400 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25 ring-4 ring-indigo-50">
           <IconLayersGradient size={26} className="text-white drop-shadow-sm" />
-          <div className="w-4 h-4 rounded-full bg-amber-400 text-white flex items-center justify-center absolute top-0 right-0 border-2 border-white shadow-xs">
-            <IconSparkleRadiant size={11} className="text-amber-950" />
-          </div>
         </div>
       ),
     },
     {
       label: 'Tugas Butuh Review',
-      value: `${submissions.length}`,
-      sub: 'Menunggu penilaian mentor',
+      value: submissions.length,
       icon: (
-        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-amber-500 via-orange-500 to-rose-400 text-white flex items-center justify-center relative shadow-lg shadow-amber-500/25 ring-4 ring-amber-50">
+        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-tr from-amber-500 via-orange-500 to-rose-400 text-white flex items-center justify-center shadow-lg shadow-amber-500/25 ring-4 ring-amber-50">
           <IconClipboardReview size={26} className="text-white drop-shadow-sm" />
-          <div className="w-4 h-4 rounded-full bg-amber-400 text-white flex items-center justify-center absolute top-0 right-0 border-2 border-white shadow-xs">
-            <Clock size={11} strokeWidth={3} className="text-amber-950" />
-          </div>
         </div>
       ),
     },
@@ -265,23 +313,13 @@ export default function InstructorDashboard() {
         )}
 
         {/* 1. PAGE HEADER */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              Dashboard Instruktur
-            </h2>
-            <p className="text-slate-700 text-sm sm:text-base font-semibold mt-1">
-              Pantau progres kelas, kelola kurikulum silabus, dan evaluasi tugas siswa Anda
-            </p>
-          </div>
-
-          <Link
-            href="/instructor/courses"
-            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-xs sm:text-sm font-bold shadow-md shadow-blue-500/20 inline-flex items-center gap-2 transition-all transform hover:scale-[1.02] cursor-pointer self-start sm:self-auto"
-          >
-            <Plus size={16} strokeWidth={2.5} />
-            <span>Kelola Materi Kelas</span>
-          </Link>
+        <div className="animate-[statIn_.55s_cubic-bezier(.21,.9,.35,1)_both]">
+          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+            Dashboard Instruktur
+          </h2>
+          <p className="text-slate-700 text-sm sm:text-base font-semibold mt-1">
+            Kelola kelas, pantau siswa, dan lihat performa mengajar Anda.
+          </p>
         </div>
 
         {/* 2. 4 BENTO STAT CARDS (Identical to Learner Dashboard Style) */}
@@ -289,12 +327,13 @@ export default function InstructorDashboard() {
           {bentoStats.map((stat, i) => (
             <div
               key={i}
-              className="bg-white rounded-3xl p-5 sm:p-6 border border-blue-100/70 shadow-[0_10px_30px_rgba(37,99,235,0.03)] hover:shadow-md hover:border-blue-200 transition-all flex items-center gap-4 sm:gap-5 group"
+              className="bg-white rounded-3xl p-5 sm:p-6 border border-blue-100/70 shadow-[0_10px_30px_rgba(37,99,235,0.03)] hover:shadow-lg hover:-translate-y-1 hover:border-blue-200 transition-all flex items-center gap-4 sm:gap-5 group animate-[statIn_.55s_cubic-bezier(.21,.9,.35,1)_both]"
+              style={{ animationDelay: `${i * 0.1}s` }}
             >
-              <div className="flex-shrink-0 group-hover:scale-105 transition-transform">{stat.icon}</div>
+              <div className="flex-shrink-0 group-hover:scale-110 group-hover:-rotate-6 transition-transform">{stat.icon}</div>
               <div>
                 <div className="text-2xl sm:text-3xl font-black text-slate-900 leading-tight tracking-tight">
-                  {stat.value}
+                  <CountUp target={stat.value} delay={i * 120} />
                 </div>
                 <div className="text-xs sm:text-sm font-bold text-slate-700 mt-0.5">{stat.label}</div>
               </div>
@@ -302,111 +341,149 @@ export default function InstructorDashboard() {
           ))}
         </div>
 
-        {/* 3. SECTION: KELAS YANG DIAMPU (WITH TAB FILTERS) */}
+        {/* 3. SECTION: KELAS YANG DIKELOLA */}
         <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-[statIn_.55s_cubic-bezier(.21,.9,.35,1)_both]"
+            style={{ animationDelay: '.4s' }}
+          >
             <div>
-              <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
-                Kursus yang Anda Ampu
+              <h3 className="text-2xl sm:text-[28px] font-black text-slate-900 tracking-tight">
+                Kelas yang Dikelola
               </h3>
               <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-0.5">
-                Daftar kurikulum kelas pelatihan yang berada di bawah bimbingan Anda
+                {publishedCount} kelas aktif &bull; {draftCount} draft
               </p>
             </div>
-
-            {/* Filter Tabs (Responsive Segmented Pills) */}
-            <div className="flex items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/70 overflow-x-auto max-w-full">
-              <button
-                onClick={() => setActiveTab('all')}
-                className={`whitespace-nowrap px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${activeTab === 'all' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-              >
-                Semua ({courses.length})
-              </button>
-              <button
-                onClick={() => setActiveTab('published')}
-                className={`whitespace-nowrap px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${activeTab === 'published' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-              >
-                Dipublish ({courses.filter((c) => (c.visibility || 'public') !== 'private').length})
-              </button>
-              <button
-                onClick={() => setActiveTab('draft')}
-                className={`whitespace-nowrap px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${activeTab === 'draft' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-700 hover:text-slate-950'
-                  }`}
-              >
-                Draft ({courses.filter((c) => (c.visibility || 'public') === 'private').length})
-              </button>
-            </div>
+            <Link
+              href="/instructor/courses?action=create"
+              className="inline-flex items-center justify-center gap-2 w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white rounded-full px-6 py-3 text-sm font-bold shadow-[0_4px_14px_rgba(37,99,235,0.35)] transition-all cursor-pointer sm:self-auto"
+            >
+              <Plus size={16} strokeWidth={2.5} />
+              <span>Buat Kelas Baru</span>
+            </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-            {filteredCourses.map((course) => {
-              const lessonCount = course.sections?.reduce((acc, s) => acc + (s.lessons?.length || 0), 0) || 12;
-              const sectionCount = course.sections?.length || 3;
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+            {visibleCourses.map((course, idx) => {
+              const lessonCount = course.sections?.reduce((acc, s) => acc + (s.lessons?.length || 0), 0) || 0;
+              const studentCount = course._count?.courseEnrollments || course._count?.enrollments || 0;
+              const isPublished = (course.visibility || 'public') !== 'private';
+              const thumb = resolveThumb(course.thumbnailPath);
 
               return (
                 <div
                   key={course.id}
-                  className="bg-white rounded-3xl p-6 sm:p-7 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)] hover:border-blue-200 hover:shadow-md transition-all flex flex-col justify-between space-y-6 group"
+                  onClick={() => router.push(`/kelas/${course.slug || course.id}`)}
+                  className="bg-white rounded-[20px] overflow-hidden border border-[#E8EEF7] shadow-[0_8px_24px_rgba(15,35,80,0.06)] hover:shadow-[0_18px_44px_rgba(15,35,80,0.12)] hover:-translate-y-1 transition-all flex flex-col group cursor-pointer animate-[statIn_.55s_cubic-bezier(.21,.9,.35,1)_both]"
+                  style={{ animationDelay: `${0.5 + (idx % PAGE_SIZE) * 0.08}s` }}
                 >
-                  {/* Header: Category & Level */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="px-3.5 py-1 rounded-full bg-blue-50 text-blue-700 font-extrabold text-xs border border-blue-100 uppercase tracking-wide">
-                        {course.category?.name || 'Umum'}
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-slate-600">
-                        &bull; {formatCourseLevel(course.level)}
-                      </span>
-                    </div>
-
-                    <h4 className="text-lg sm:text-xl font-black text-slate-900 leading-snug group-hover:text-blue-600 transition-colors pt-1">
-                      {course.title}
-                    </h4>
-                    <p className="text-slate-700 text-xs sm:text-sm font-medium line-clamp-2 leading-relaxed">
-                      {course.description
-                        ? course.description.replace(/<[^>]*>?/gm, '')
-                        : 'Kurikulum materi terstruktur untuk menguasai pembelajaran secara bertahap.'}
-                    </p>
+                  {/* Thumbnail */}
+                  <div
+                    className="relative h-[190px] overflow-hidden flex-shrink-0"
+                    style={thumb ? undefined : { background: gradientFor(course.id) }}
+                  >
+                    {thumb ? (
+                      <img
+                        src={thumb}
+                        alt={course.title}
+                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <BookOpen
+                        className="absolute -right-4 -bottom-5 w-32 h-32 text-white/20 rotate-[-8deg]"
+                        strokeWidth={1.5}
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-black/10 pointer-events-none" />
+                    <span
+                      className={`absolute top-3 left-3 text-[10.5px] font-extrabold px-3 py-1.5 rounded-full z-[2] ${
+                        isPublished ? 'bg-[#dcfce7] text-[#166534]' : 'bg-[#fef3c7] text-[#92400e]'
+                      }`}
+                    >
+                      {isPublished ? 'Publik' : 'Draft'}
+                    </span>
+                    <span className="absolute top-3 right-3 bg-white/95 text-[#0B2447] text-[10.5px] font-extrabold px-3 py-1.5 rounded-full z-[2]">
+                      {course.category?.name || 'Umum'}
+                    </span>
+                    {course.previewYoutubeId && (
+                      <>
+                        <div className="absolute inset-0 bg-[#0B2447]/0 group-hover:bg-[#0B2447]/25 transition-colors pointer-events-none" />
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTrailer({ title: course.title, yt: course.previewYoutubeId as string });
+                        }}
+                        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-white flex items-center justify-center opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100 transition-all z-[2] cursor-pointer shadow-[0_12px_30px_rgba(0,0,0,0.3)] hover:bg-[#eff6ff]"
+                        aria-label="Putar trailer kelas"
+                      >
+                        <Play size={24} className="text-blue-600 fill-blue-600 ml-1" />
+                      </button>
+                      </>
+                    )}
                   </div>
 
-                  {/* Meta Info & Progress / Status */}
-                  <div className="space-y-4 pt-2">
-                    <div className="flex items-center justify-between text-xs sm:text-sm">
-                      <span className="text-slate-700 font-semibold truncate max-w-[75%]">
-                        Kurikulum: <strong className="text-blue-600 font-bold">{sectionCount} Bab &bull; {lessonCount} Modul</strong>
+                  {/* Body */}
+                  <div className="p-5 flex flex-col flex-1">
+                    <h4 className="text-[19px] font-extrabold text-[#0B2447] leading-snug tracking-tight line-clamp-2 mb-3">
+                      {course.title}
+                    </h4>
+                    <div className="flex items-center gap-3.5 text-sm text-slate-500 font-semibold mb-4 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users size={15} className="text-slate-400" />
+                        {studentCount} siswa
                       </span>
-                      <span className="text-slate-950 font-black text-xs sm:text-sm">
-                        {course._count?.courseEnrollments || course._count?.enrollments || 0} Siswa Terdaftar
+                      <span className="inline-flex items-center gap-1.5">
+                        <BookOpen size={15} className="text-slate-400" />
+                        {lessonCount} modul
                       </span>
                     </div>
 
-                    {/* Progress Bar (Kelengkapan Silabus) */}
-                    <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-blue-600 h-full rounded-full transition-all duration-500 ease-out"
-                        style={{ width: `100%` }}
-                      />
-                    </div>
-
-                    {/* Action Buttons */}
-                    <div className="flex items-center gap-3 pt-2">
+                    <div className="flex flex-col gap-2 mt-auto">
                       <Link
-                        href={`/kelas/${course.id}`}
-                        className="px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5"
-                        title="Pratinjau Materi Kelas"
+                        href={`/instructor/kelas/${course.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm px-5 py-3 rounded-[14px] transition-all shadow-[0_4px_14px_rgba(37,99,235,0.25)]"
                       >
-                        <ExternalLink size={15} />
-                        <span>Pratinjau</span>
-                      </Link>
-                      <Link
-                        href="/instructor/courses"
-                        className="flex-1 px-4 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 shadow-md shadow-blue-500/20"
-                      >
+                        <Layers size={16} />
                         <span>Kelola Kelas</span>
-                        <ArrowRight size={15} />
+                        <ArrowRight size={16} />
                       </Link>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href="/instructor/submissions"
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[13px] px-4 py-3 rounded-[14px] transition-all"
+                        >
+                          <ClipboardList size={15} />
+                          <span>Tugas</span>
+                        </Link>
+                        <Link
+                          href={`/instructor/courses?action=edit&editCourseId=${course.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-blue-700 font-bold text-[13px] px-4 py-3 rounded-[14px] transition-all"
+                        >
+                          <Pencil size={15} />
+                          <span>Edit</span>
+                        </Link>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteCourse(course.id, course.title);
+                          }}
+                          disabled={deletingId === course.id}
+                          className="w-[46px] h-[46px] rounded-[14px] bg-[#fef2f2] hover:bg-[#fee2e2] flex items-center justify-center transition-all flex-shrink-0 cursor-pointer disabled:opacity-60"
+                          aria-label="Hapus kelas"
+                          title="Hapus kelas"
+                        >
+                          {deletingId === course.id ? (
+                            <span className="w-4 h-4 rounded-full border-2 border-red-300 border-t-red-500 animate-spin" />
+                          ) : (
+                            <Trash2 size={17} className="text-red-500" />
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -414,17 +491,17 @@ export default function InstructorDashboard() {
             })}
           </div>
 
-          {filteredCourses.length === 0 && (
+          {courses.length === 0 && (
             <div className="bg-white rounded-3xl p-10 sm:p-14 border border-dashed border-blue-200 text-center">
               <div className="w-16 h-16 rounded-full bg-blue-50 flex items-center justify-center mx-auto mb-4">
                 <FolderOpen size={28} className="text-blue-400" />
               </div>
-              <h4 className="text-base sm:text-lg font-black text-slate-900">Belum ada kelas di tab ini</h4>
+              <h4 className="text-base sm:text-lg font-black text-slate-900">Belum ada kelas</h4>
               <p className="text-sm text-slate-600 font-medium mt-1 mb-5">
-                Buat kelas baru atau ubah visibilitas kelas yang sudah ada.
+                Buat kelas baru untuk mulai mengajar.
               </p>
               <Link
-                href="/instructor/courses"
+                href="/instructor/courses?action=create"
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-sm font-bold shadow-md shadow-blue-500/20 transition-all"
               >
                 <Plus size={16} strokeWidth={2.5} />
@@ -432,86 +509,20 @@ export default function InstructorDashboard() {
               </Link>
             </div>
           )}
-        </div>
 
-        {/* 4. SECTION: TUGAS MENUNGGU PENILAIAN */}
-        <div className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
-                Tugas Menunggu Penilaian
-              </h3>
-              <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-0.5">
-                Beri nilai dan umpan balik untuk tugas yang dikumpulkan siswa
-              </p>
-            </div>
-            <Link
-              href="/instructor/submissions"
-              className="inline-flex items-center gap-1.5 text-sm font-bold text-blue-600 hover:text-blue-700 transition-colors self-start sm:self-auto"
-            >
-              <span>Lihat Semua</span>
-              <ChevronRight size={16} />
-            </Link>
-          </div>
-
-          {submissions.length === 0 ? (
-            <div className="bg-white rounded-3xl p-8 sm:p-10 border border-blue-100/70 text-center">
-              <div className="w-14 h-14 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-3">
-                <CheckCircle2 size={26} className="text-emerald-500" />
-              </div>
-              <h4 className="font-black text-slate-900">Semua tugas sudah dinilai</h4>
-              <p className="text-sm text-slate-600 font-medium mt-1">
-                Tidak ada pengumpulan tugas yang menunggu penilaian saat ini.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-              {submissions.slice(0, 4).map((sub) => (
-                <div
-                  key={sub.id}
-                  className="bg-white rounded-3xl p-5 sm:p-6 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)] hover:border-blue-200 hover:shadow-md transition-all"
-                >
-                  <div className="flex items-start gap-3.5">
-                    <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 text-white flex items-center justify-center font-black text-sm flex-shrink-0">
-                      {sub.user.name.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="font-bold text-slate-900 text-sm truncate">{sub.user.name}</div>
-                      <div className="text-xs text-slate-500 font-medium truncate">{sub.assignment.title}</div>
-                      <div className="text-[11px] text-slate-400 font-medium mt-0.5 flex items-center gap-1">
-                        <Clock size={11} />
-                        {formatTimeAgo(sub.submittedAt)}
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-bold whitespace-nowrap">
-                      Menunggu
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => handleOpenGradeModal(sub)}
-                    className="mt-4 w-full px-4 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 cursor-pointer"
-                  >
-                    <FileCheck2 size={15} />
-                    <span>Beri Nilai</span>
-                  </button>
-                </div>
-              ))}
+          {courses.length > PAGE_SIZE && (
+            <div className="text-center pt-2">
+              <button
+                onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
+                disabled={visibleCount >= courses.length}
+                className="border border-slate-300 bg-white text-[#0B2447] rounded-full px-10 py-3.5 text-sm font-extrabold shadow-[0_6px_18px_rgba(15,35,80,0.07)] hover:border-blue-600 hover:text-blue-600 transition-all disabled:opacity-60 disabled:hover:border-slate-300 disabled:hover:text-[#0B2447] cursor-pointer disabled:cursor-default"
+              >
+                {visibleCount >= courses.length ? 'Semua kelas sudah ditampilkan' : 'Muat lebih banyak'}
+              </button>
             </div>
           )}
         </div>
 
-        {/* 5. SECTION: MANAJEMEN KUIS */}
-        <div className="space-y-5">
-          <div>
-            <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
-              Manajemen Kuis
-            </h3>
-            <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-0.5">
-              Buat dan kelola bank soal kuis untuk kelas Anda
-            </p>
-          </div>
-          <InstructorQuizManager />
-        </div>
       </div>
 
       {/* QUICK GRADING MODAL */}
@@ -567,13 +578,14 @@ export default function InstructorDashboard() {
                 <label className="text-sm font-bold text-slate-700 block mb-2">
                   Umpan Balik untuk Siswa
                 </label>
-                <textarea
-                  value={gradeFeedback}
-                  onChange={(e) => setGradeFeedback(e.target.value)}
-                  rows={4}
-                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-                  placeholder="Tulis apresiasi dan saran perbaikan..."
-                />
+                <div className="rounded-2xl border border-slate-200 overflow-hidden focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/30 transition-all bg-white">
+                  <LexkitEditor
+                    value={gradeFeedback}
+                    onChange={(html) => setGradeFeedback(html)}
+                    placeholder="Tulis apresiasi dan saran perbaikan..."
+                    className="min-h-[120px] bg-white"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center gap-3">
@@ -603,6 +615,40 @@ export default function InstructorDashboard() {
       )}
 
       <PlatformRatingPrompt />
+
+      {/* Modal trailer */}
+      {trailer && (
+        <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-[#0B2447]/65 backdrop-blur-sm"
+            onClick={() => setTrailer(null)}
+          />
+          <div className="relative w-full max-w-[860px] bg-white rounded-[20px] overflow-hidden shadow-[0_40px_100px_rgba(0,0,0,0.4)]">
+            <div className="flex items-center gap-3 pl-[22px] pr-4 py-[15px]">
+              <b className="text-[15px] font-extrabold text-[#0B2447] flex-1 min-w-0 truncate">
+                Trailer Kelas — {trailer.title}
+              </b>
+              <button
+                onClick={() => setTrailer(null)}
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 cursor-pointer transition-colors"
+                aria-label="Tutup"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="aspect-video bg-black">
+              <iframe
+                src={`https://www.youtube.com/embed/${trailer.yt}?autoplay=1&rel=0`}
+                title={trailer.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="w-full h-full"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+      <style>{`@keyframes statIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}`}</style>
     </DashboardLayout>
   );
 }

@@ -782,7 +782,7 @@ export class AuthService {
         const customSlug = (social.username || social.customSlug || '').toLowerCase().trim();
         if (customSlug && customSlug === cleanIdentifier) return true;
 
-        const nameSlug = u.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
+        const nameSlug = u.name.toLowerCase().replace(/\s*\([^)]*\)\s*/g, '').trim().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
         if (nameSlug === cleanIdentifier) return true;
 
         const emailPrefix = u.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -797,7 +797,7 @@ export class AuthService {
     }
 
     const social = (user.socialLinks as any) || {};
-    const isPublic = social.isPublic !== false;
+    const isPublic = user.role === 'instructor' ? true : social.isPublic !== false;
     const showTimeline = social.showTimeline !== false;
     const username = social.username || user.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
 

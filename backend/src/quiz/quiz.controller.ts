@@ -22,6 +22,13 @@ export class QuizController {
 
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles('super_admin', 'tenant_admin', 'instructor')
+  @Get('by-lesson/:lessonId')
+  async getByLesson(@Request() req, @Param('lessonId') lessonId: string) {
+    return this.quizService.getQuizByLessonId(lessonId, req.user);
+  }
+
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('super_admin', 'tenant_admin', 'instructor')
   @Post()
   async create(@Request() req, @Body() dto: CreateQuizDto) {
     const quiz = await this.quizService.createQuiz(dto, req.user);

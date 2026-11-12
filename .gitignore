@@ -26,3 +26,7 @@ Thumbs.db
 
 # prisma dev db (kalau pakai sqlite lokal)
 *.db
+
+# backup
+bklama/
+

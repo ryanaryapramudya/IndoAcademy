@@ -13,6 +13,15 @@ export class CourseService {
   ) {}
 
   async create(tenantId: string, dto: CreateCourseDto, user?: { id: string; role: string }) {
+    // Kategori opsional; bila diisi, wajib kategori global yang valid.
+    if (dto.categoryId) {
+      const category = await this.prisma.courseCategory.findUnique({
+        where: { id: dto.categoryId },
+      });
+      if (!category) {
+        throw new BadRequestException('Kategori tidak ditemukan');
+      }
+    }
     return this.prisma.course.create({
       data: {
         ...dto,
@@ -35,7 +44,7 @@ export class CourseService {
         include: {
           lessons: {
             where: { deletedAt: null },
-            select: { id: true, title: true, type: true, duration: true },
+            select: { id: true, title: true, type: true, duration: true, videoYoutubeId: true },
           },
         },
       },
@@ -43,11 +52,12 @@ export class CourseService {
 
     // Jika super admin, dapat melihat semua kursus
     if (role === 'super_admin') {
-      return this.prisma.course.findMany({
+      const courses: any[] = await this.prisma.course.findMany({
         where: { deletedAt: null },
         include: includeQuery,
         orderBy: { createdAt: 'desc' },
       });
+      return this.withPreviewYoutubeId(courses);
     }
 
     // Jika learner, hanya tampilkan yang bisa di-discovery (semua public,
@@ -61,7 +71,7 @@ export class CourseService {
           })
         : [];
       const enrolledIds = enrollments.map((e) => e.courseId);
-      return this.prisma.course.findMany({
+      const courses: any[] = await this.prisma.course.findMany({
         where: {
           deletedAt: null,
           OR: [
@@ -72,10 +82,25 @@ export class CourseService {
         include: includeQuery,
         orderBy: { createdAt: 'desc' },
       });
+      return this.withPreviewYoutubeId(courses);
     }
 
-    // Jika tenant admin / instructor, hanya tampilkan yang se-tenant
-    return this.prisma.course.findMany({
+    // Jika instructor: hanya tampilkan kursus miliknya sendiri (1 course = 1 instructor)
+    if (role === 'instructor') {
+      const courses: any[] = await this.prisma.course.findMany({
+        where: {
+          tenantId,
+          instructorId: userId,
+          deletedAt: null,
+        },
+        include: includeQuery,
+        orderBy: { createdAt: 'desc' },
+      });
+      return this.withPreviewYoutubeId(courses);
+    }
+
+    // Jika tenant admin, tampilkan semua yang se-tenant
+    const courses: any[] = await this.prisma.course.findMany({
       where: {
         tenantId,
         deletedAt: null,
@@ -83,11 +108,22 @@ export class CourseService {
       include: includeQuery,
       orderBy: { createdAt: 'desc' },
     });
+    return this.withPreviewYoutubeId(courses);
+  }
+
+  private withPreviewYoutubeId(courses: any[]) {
+    return courses.map((c: any) => ({
+      ...c,
+      previewYoutubeId:
+        (c.sections || [])
+          .flatMap((s: any) => (s.lessons || []).map((l: any) => l.videoYoutubeId))
+          .find(Boolean) || null,
+    }));
   }
 
   async findOne(id: string, tenantId: string, role: string, userId?: string) {
     const course: any = await this.prisma.course.findFirst({
-      where: { id, deletedAt: null },
+      where: { OR: [{ id }, { slug: id }], deletedAt: null },
       include: {
         sections: {
           orderBy: { order: 'asc' },
@@ -106,7 +142,7 @@ export class CourseService {
             },
           },
         },
-        instructor: { select: { id: true, name: true, avatarPath: true, bio: true, expertise: true } },
+        instructor: { select: { id: true, name: true, avatarPath: true, bio: true, expertise: true, socialLinks: true } },
         category: { select: { id: true, name: true, slug: true } },
         _count: {
           select: {
@@ -168,11 +204,22 @@ export class CourseService {
       course.progressPercent = progressPercent;
       course.completedLessons = completedLessons;
       course.totalLessons = totalLessons;
+
+      // Certificate token bila sudah 100% dan course ada sertifikat
+      if (progressPercent === 100 && course.hasCertificate) {
+        const cert = await this.prisma.certificate.findFirst({
+          where: { userId, courseId: course.id },
+          select: { verificationToken: true },
+        });
+        course.certificateToken = cert?.verificationToken || null;
+      } else {
+        course.certificateToken = null;
+      }
     }
 
     // Data tambahan untuk halaman detail: statistik instruktur & kelas lain
     if (course.instructorId) {
-      const [instructorCourseCount, instructorStudentCount, otherCourses] = await Promise.all([
+      const [instructorCourseCount, instructorStudentCount] = await Promise.all([
         this.prisma.course.count({
           where: { instructorId: course.instructorId, deletedAt: null },
         }),
@@ -182,34 +229,100 @@ export class CourseService {
             status: { not: 'dropped' },
           },
         }),
-        this.prisma.course.findMany({
-          where: {
-            instructorId: course.instructorId,
-            deletedAt: null,
-            id: { not: course.id },
-          },
-          take: 3,
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            title: true,
-            slug: true,
-            thumbnailPath: true,
-            _count: {
-              select: { courseEnrollments: { where: { status: { not: 'dropped' } } } },
-            },
-            reviews: {
-              where: { isApproved: true },
-              select: { rating: true },
-            },
-          },
-        }),
       ]);
       course.instructorStats = {
         courseCount: instructorCourseCount,
         studentCount: instructorStudentCount,
       };
-      course.otherCourses = otherCourses.map((c: any) => {
+    } else {
+      course.instructorStats = null;
+    }
+
+    // Recommended: selalu jalan, tidak tergantung instructor
+    const recCourses = await this.prisma.course.findMany({
+      where: {
+        categoryId: course.categoryId,
+        deletedAt: null,
+        visibility: 'public',
+        id: { not: course.id },
+      },
+      take: 12,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        thumbnailPath: true,
+        estimatedDuration: true,
+        tenant: { select: { name: true } },
+        category: { select: { name: true } },
+        sections: {
+          select: {
+            lessons: {
+              where: { isPreview: true, deletedAt: null, videoYoutubeId: { not: null } },
+              select: { videoYoutubeId: true },
+              orderBy: { order: 'asc' },
+              take: 1,
+            },
+          },
+          orderBy: { order: 'asc' },
+          take: 1,
+        },
+        _count: {
+          select: { courseEnrollments: { where: { status: { not: 'dropped' } } } },
+        },
+        reviews: {
+          where: { isApproved: true },
+          select: { rating: true },
+        },
+      },
+    });
+    let finalRec = recCourses;
+    // Isi sampai 4: prioritas se-kategori, sisanya dari kategori lain
+    if (finalRec.length < 4) {
+      const excludeIds = [course.id, ...finalRec.map((x: any) => x.id)];
+      const filler = await this.prisma.course.findMany({
+        where: {
+          deletedAt: null,
+          visibility: 'public',
+          id: { notIn: excludeIds },
+        },
+        take: 12 - finalRec.length,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          thumbnailPath: true,
+        estimatedDuration: true,
+        tenant: { select: { name: true } },
+        category: { select: { name: true } },
+        sections: {
+          select: {
+            lessons: {
+              where: { isPreview: true, deletedAt: null, videoYoutubeId: { not: null } },
+              select: { videoYoutubeId: true },
+              orderBy: { order: 'asc' },
+              take: 1,
+            },
+          },
+          orderBy: { order: 'asc' },
+          take: 1,
+        },
+          _count: {
+            select: { courseEnrollments: { where: { status: { not: 'dropped' } } } },
+          },
+          reviews: {
+            where: { isApproved: true },
+            select: { rating: true },
+          },
+        },
+      });
+      finalRec = [...finalRec, ...filler];
+
+    }
+    course.otherCourses = finalRec
+      .map((c: any) => {
         const ratings = (c.reviews || []).map((r: any) => r.rating);
         const avgRating = ratings.length
           ? Math.round((ratings.reduce((a: number, b: number) => a + b, 0) / ratings.length) * 10) / 10
@@ -219,15 +332,17 @@ export class CourseService {
           title: c.title,
           slug: c.slug,
           thumbnailPath: c.thumbnailPath,
+          estimatedDuration: c.estimatedDuration,
+          tenantName: c.tenant?.name || null,
+          categoryName: c.category?.name || null,
+          previewYoutubeId: (c.sections || []).flatMap((s: any) => (s.lessons || []).map((l: any) => l.videoYoutubeId)).find(Boolean) || null,
           enrollmentCount: c._count.courseEnrollments,
           reviewCount: ratings.length,
           avgRating,
         };
-      });
-    } else {
-      course.instructorStats = null;
-      course.otherCourses = [];
-    }
+      })
+      .sort((a: any, b: any) => b.avgRating - a.avgRating || b.enrollmentCount - a.enrollmentCount)
+      .slice(0, 4);
 
     return course;
   }
@@ -248,6 +363,16 @@ export class CourseService {
       // Instructor hanya boleh mengubah course yang dia ampu sendiri
       if (role === 'instructor' && course.instructorId !== userId) {
         throw new ForbiddenException('Anda bukan pengampu kursus ini');
+      }
+    }
+
+    // Kategori opsional; null = kosongkan. Bila diisi string, wajib valid.
+    if (dto.categoryId) {
+      const category = await this.prisma.courseCategory.findUnique({
+        where: { id: dto.categoryId },
+      });
+      if (!category) {
+        throw new BadRequestException('Kategori tidak ditemukan');
       }
     }
 
@@ -358,25 +483,174 @@ export class CourseService {
     return course;
   }
 
-  async getCategories(tenantId: string | null, role: string, queryTenantId?: string) {
-    // super_admin boleh melihat semua / memfilter per tenant; user lain hanya se-tenant.
-    if (role === 'super_admin') {
-      const where = queryTenantId ? { tenantId: queryTenantId } : {};
-      return this.prisma.courseCategory.findMany({
-        where,
-        orderBy: { name: 'asc' },
-        include: { _count: { select: { courses: true } } },
-      });
+  /**
+   * Detail kursus publik by slug saja (tanpa tenant slug) — untuk URL SEO /kelas/:slug.
+   * Tanpa auth, hanya kursus public yang belum dihapus.
+   */
+  async getPublicCourseBySlug(courseSlug: string) {
+    const course = await this.prisma.course.findFirst({
+      where: {
+        slug: courseSlug,
+        visibility: 'public',
+        deletedAt: null,
+      },
+      include: {
+        tenant: { select: { name: true, slug: true } },
+        category: { select: { id: true, name: true } },
+        instructor: { select: { id: true, name: true, avatarPath: true, bio: true, expertise: true, socialLinks: true } },
+        sections: {
+          orderBy: { order: 'asc' },
+          include: {
+            lessons: {
+              where: { deletedAt: null },
+              orderBy: { order: 'asc' },
+              select: {
+                id: true,
+                title: true,
+                slug: true,
+                type: true,
+                duration: true,
+                isPreview: true,
+                videoYoutubeId: true,
+              },
+            },
+          },
+        },
+        _count: { select: { courseEnrollments: true } },
+      },
+    });
+
+    if (!course) {
+      throw new NotFoundException('Kursus tidak ditemukan');
     }
-    if (!tenantId) return [];
+
+    // previewYoutubeId dari lesson pertama yang punya video (untuk tombol trailer)
+    const previewYoutubeId =
+      course.sections
+        .flatMap((s) => s.lessons.map((l) => l.videoYoutubeId))
+        .find(Boolean) ?? null;
+
+    // Recommended for You (Level 2): se-kategori dulu, sisanya dari kategori lain
+    const courseId = (course as any).id;
+    const courseCatId = (course as any).category?.id || (course as any).categoryId || null;
+
+    const recCourses = await this.prisma.course.findMany({
+      where: {
+        ...(courseCatId ? { categoryId: courseCatId } : {}),
+        deletedAt: null,
+        visibility: 'public',
+        id: { not: courseId },
+      },
+      take: 12,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        thumbnailPath: true,
+        estimatedDuration: true,
+        tenant: { select: { name: true } },
+        category: { select: { name: true } },
+        sections: {
+          select: {
+            lessons: {
+              where: { isPreview: true, deletedAt: null, videoYoutubeId: { not: null } },
+              select: { videoYoutubeId: true },
+              orderBy: { order: 'asc' },
+              take: 1,
+            },
+          },
+          orderBy: { order: 'asc' },
+          take: 1,
+        },
+        _count: {
+          select: { courseEnrollments: { where: { status: { not: 'dropped' } } } },
+        },
+        reviews: {
+          where: { isApproved: true },
+          select: { rating: true },
+        },
+      },
+    });
+    let finalRec: any[] = recCourses;
+    if (finalRec.length < 4) {
+      const excludeIds = [courseId, ...finalRec.map((x: any) => x.id)].filter(Boolean);
+      const filler = await this.prisma.course.findMany({
+        where: {
+          deletedAt: null,
+          visibility: 'public',
+          id: { notIn: excludeIds },
+        },
+        take: 12 - finalRec.length,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          thumbnailPath: true,
+        estimatedDuration: true,
+        tenant: { select: { name: true } },
+        category: { select: { name: true } },
+        sections: {
+          select: {
+            lessons: {
+              where: { isPreview: true, deletedAt: null, videoYoutubeId: { not: null } },
+              select: { videoYoutubeId: true },
+              orderBy: { order: 'asc' },
+              take: 1,
+            },
+          },
+          orderBy: { order: 'asc' },
+          take: 1,
+        },
+          _count: {
+            select: { courseEnrollments: { where: { status: { not: 'dropped' } } } },
+          },
+          reviews: {
+            where: { isApproved: true },
+            select: { rating: true },
+          },
+        },
+      });
+      finalRec = [...finalRec, ...filler];
+    }
+    const otherCourses = finalRec
+      .map((x: any) => {
+        const ratings = (x.reviews || []).map((r: any) => r.rating);
+        const avgRating = ratings.length
+          ? Math.round((ratings.reduce((a: number, b: number) => a + b, 0) / ratings.length) * 10) / 10
+          : 0;
+        return {
+          id: x.id,
+          title: x.title,
+          slug: x.slug,
+          thumbnailPath: x.thumbnailPath,
+          estimatedDuration: x.estimatedDuration,
+          tenantName: x.tenant?.name || null,
+          categoryName: x.category?.name || null,
+          previewYoutubeId: (x.sections || []).flatMap((s: any) => (s.lessons || []).map((l: any) => l.videoYoutubeId)).find(Boolean) || null,
+          enrollmentCount: x._count.courseEnrollments,
+          reviewCount: ratings.length,
+          avgRating,
+        };
+      })
+      .sort((a: any, b: any) => b.avgRating - a.avgRating || b.enrollmentCount - a.enrollmentCount)
+      .slice(0, 4);
+
+    const { sections, ...rest } = course as any;
+    return { ...rest, sections, previewYoutubeId, otherCourses };
+  }
+
+  async getCategories() {
+    // Kategori MASTER GLOBAL: satu daftar untuk seluruh platform (dikelola
+    // super_admin). Semua role login melihat daftar yang sama.
     return this.prisma.courseCategory.findMany({
-      where: { tenantId },
       orderBy: { name: 'asc' },
       include: { _count: { select: { courses: true } } },
     });
   }
 
-  /* ---------- Manajemen kategori (Opsi B: per-tenant, dikelola tenant_admin) ---------- */
+  /* ---------- Manajemen kategori (MASTER GLOBAL, dikelola super_admin) ---------- */
 
   private slugifyCategory(name: string): string {
     return name
@@ -388,70 +662,40 @@ export class CourseService {
       .replace(/^-|-$/g, '');
   }
 
-  private resolveCategoryTenant(
-    user: { role: string; tenantId: string | null },
-    dtoTenantId?: string,
-  ): string {
-    if (user.role === 'super_admin') {
-      if (!dtoTenantId) {
-        throw new BadRequestException('tenantId wajib diisi untuk super_admin');
-      }
-      return dtoTenantId;
-    }
-    if (!user.tenantId) {
-      throw new ForbiddenException('Akses ditolak');
-    }
-    return user.tenantId;
-  }
-
-  private async findCategoryOrThrow(
-    id: string,
-    user: { role: string; tenantId: string | null },
-  ) {
+  private async findCategoryOrThrow(id: string) {
     const category = await this.prisma.courseCategory.findUnique({ where: { id } });
     if (!category) {
       throw new NotFoundException('Kategori tidak ditemukan');
     }
-    if (user.role !== 'super_admin' && category.tenantId !== user.tenantId) {
-      throw new ForbiddenException('Akses ditolak');
-    }
     return category;
   }
 
-  async createCategory(
-    user: { id: string; role: string; tenantId: string | null },
-    dto: { name: string; tenantId?: string },
-  ) {
-    const tenantId = this.resolveCategoryTenant(user, dto.tenantId);
+  async createCategory(dto: { name: string }) {
     const name = dto.name.trim();
     const slug = this.slugifyCategory(name);
     if (!slug) {
       throw new BadRequestException('Nama kategori tidak valid');
     }
     const exists = await this.prisma.courseCategory.findUnique({
-      where: { tenantId_slug: { tenantId, slug } },
+      where: { slug },
     });
     if (exists) {
       throw new ConflictException('Kategori dengan nama tersebut sudah ada');
     }
     return this.prisma.courseCategory.create({
-      data: { tenantId, name, slug },
+      data: { name, slug },
     });
   }
 
-  async renameCategory(
-    user: { id: string; role: string; tenantId: string | null },
-    id: string,
-    name: string,
-  ) {
-    const category = await this.findCategoryOrThrow(id, user);
+  async renameCategory(id: string, name: string) {
+    await this.findCategoryOrThrow(id);
     const newName = name.trim();
     const slug = this.slugifyCategory(newName);
     if (!slug) {
       throw new BadRequestException('Nama kategori tidak valid');
     }
     const clash = await this.prisma.courseCategory.findUnique({
-      where: { tenantId_slug: { tenantId: category.tenantId, slug } },
+      where: { slug },
     });
     if (clash && clash.id !== id) {
       throw new ConflictException('Kategori dengan nama tersebut sudah ada');
@@ -462,19 +706,13 @@ export class CourseService {
     });
   }
 
-  async deleteCategory(
-    user: { id: string; role: string; tenantId: string | null },
-    id: string,
-  ) {
+  async deleteCategory(id: string) {
     const category = await this.prisma.courseCategory.findUnique({
       where: { id },
       include: { _count: { select: { courses: true } } },
     });
     if (!category) {
       throw new NotFoundException('Kategori tidak ditemukan');
-    }
-    if (user.role !== 'super_admin' && category.tenantId !== user.tenantId) {
-      throw new ForbiddenException('Akses ditolak');
     }
     const inUse = category._count.courses;
     if (inUse > 0) {
@@ -713,6 +951,68 @@ export class CourseService {
   }
 
   /**
+   * Status progress + sertifikat user untuk batch course IDs.
+   * Dipakai halaman katalog/landing agar tombol konsisten dengan dashboard.
+   */
+  async getMyCoursesStatus(userId: string, courseIds: string[]) {
+    if (!courseIds.length) return {};
+    const enrollments = await this.prisma.courseEnrollment.findMany({
+      where: { userId, courseId: { in: courseIds }, status: { not: 'dropped' } },
+      select: { courseId: true },
+    });
+    const enrolledIds = new Set(enrollments.map((e) => e.courseId));
+
+    // Hitung progress per course
+    const courses = await this.prisma.course.findMany({
+      where: { id: { in: courseIds } },
+      select: {
+        id: true,
+        hasCertificate: true,
+        sections: {
+          select: {
+            lessons: {
+              where: { deletedAt: null },
+              select: {
+                id: true,
+                lessonProgresses: {
+                  where: { userId, isCompleted: true },
+                  select: { id: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const certificates = await this.prisma.certificate.findMany({
+      where: { userId, courseId: { in: courseIds } },
+      select: { courseId: true, verificationToken: true },
+    });
+    const certMap = new Map(certificates.map((c) => [c.courseId, c.verificationToken]));
+
+    const result: Record<string, { enrolled: boolean; progressPercent: number; certificateToken: string | null }> = {};
+    for (const course of courses) {
+      const allLessons = course.sections.flatMap((s) => s.lessons);
+      const total = allLessons.length;
+      const done = allLessons.filter((l) => l.lessonProgresses.length > 0).length;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      result[course.id] = {
+        enrolled: enrolledIds.has(course.id),
+        progressPercent: pct,
+        certificateToken: pct === 100 && course.hasCertificate ? (certMap.get(course.id) || null) : null,
+      };
+    }
+    // Course yang tidak ketemu tetap enrolled=false
+    for (const cid of courseIds) {
+      if (!result[cid]) {
+        result[cid] = { enrolled: enrolledIds.has(cid), progressPercent: 0, certificateToken: null };
+      }
+    }
+    return result;
+  }
+
+  /**
    * Daftar kategori yang memiliki kelas publik — untuk filter dropdown halaman jelajah.
    * Tanpa guard — untuk halaman publik.
    */
@@ -873,7 +1173,10 @@ export class CourseService {
         category: enr.course.category?.name || 'General',
         batchName: enr.batch?.name || 'Mandiri',
         tenantName: enr.course.tenant?.name || null,
-        previewYoutubeId: enr.course.previewYoutubeId || null,
+        previewYoutubeId:
+          enr.course.sections
+            .flatMap((s: any) => s.lessons.map((l: any) => l.videoYoutubeId))
+            .find(Boolean) ?? null,
         studentCount: enr.course._count?.courseEnrollments ?? 0,
         totalLessons: totalLessonsCount,
         completedLessons: completedCount,
@@ -913,6 +1216,292 @@ export class CourseService {
         certificatesCount: completedCoursesCount,
         averageQuizScore: averageQuizScore,
       },
+    };
+  }
+  // ---------- TAB SISWA KELOLA KELAS ----------
+
+  private async loadCourseForManage(
+    courseId: string,
+    user: { id: string; role: string; tenantId?: string },
+  ) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+    });
+
+    if (!course || course.deletedAt) {
+      throw new NotFoundException('Kursus tidak ditemukan');
+    }
+
+    if (user.role !== 'super_admin') {
+      if (course.tenantId !== user.tenantId) {
+        throw new ForbiddenException('Bukan pemilik tenant');
+      }
+      // Model ketat: 1 course = 1 mentor; instructor hanya course yang dia ampu
+      if (user.role === 'instructor' && course.instructorId !== user.id) {
+        throw new ForbiddenException('Anda bukan pengampu kursus ini');
+      }
+    }
+
+    return course;
+  }
+
+  private deriveStudentStatus(
+    progressPercent: number,
+    lastActivityAt: Date | null,
+  ): 'done' | 'active' | 'late' | 'idle' {
+    if (progressPercent >= 100) return 'done';
+    if (progressPercent <= 0) return 'idle';
+    if (lastActivityAt) {
+      const diffDays =
+        (Date.now() - new Date(lastActivityAt).getTime()) / (1000 * 60 * 60 * 24);
+      if (diffDays > 14) return 'late';
+    }
+    return 'active';
+  }
+
+  async getCourseStudents(
+    courseId: string,
+    user: { id: string; role: string; tenantId?: string },
+    opts: { q?: string; status?: string; sort?: string; page?: number; limit?: number } = {},
+  ) {
+    await this.loadCourseForManage(courseId, user);
+
+    const enrollments = await this.prisma.courseEnrollment.findMany({
+      where: { courseId, status: { not: 'dropped' } },
+      include: {
+        user: { select: { id: true, name: true, email: true, avatarPath: true } },
+      },
+      orderBy: { enrolledAt: 'desc' },
+    });
+
+    // Aktivitas terakhir per siswa di course ini (LessonProgress.updatedAt terbaru)
+    const lastActs = await this.prisma.lessonProgress.groupBy({
+      by: ['userId'],
+      where: { lesson: { section: { courseId } } },
+      _max: { updatedAt: true },
+    });
+    const lastActMap = new Map<string, Date>();
+    for (const row of lastActs as any[]) {
+      if (row._max?.updatedAt) lastActMap.set(row.userId, row._max.updatedAt);
+    }
+
+    const all = enrollments.map((e: any) => {
+      const lastActivityAt: Date | null = lastActMap.get(e.userId) ?? e.updatedAt ?? null;
+      return {
+        userId: e.userId,
+        name: e.user?.name ?? '-',
+        email: e.user?.email ?? '',
+        avatarPath: e.user?.avatarPath ?? null,
+        progressPercent: e.progressPercent,
+        enrolledAt: e.enrolledAt,
+        completedAt: e.completedAt,
+        lastActivityAt,
+        status: this.deriveStudentStatus(e.progressPercent, lastActivityAt),
+      };
+    });
+
+    const summary = {
+      total: all.length,
+      done: all.filter((s) => s.status === 'done').length,
+      active: all.filter((s) => s.status === 'active' || s.status === 'late').length,
+      late: all.filter((s) => s.status === 'late').length,
+      idle: all.filter((s) => s.status === 'idle').length,
+    };
+
+    let items = all;
+    if (opts.q) {
+      const q = opts.q.toLowerCase();
+      items = items.filter(
+        (s) => s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q),
+      );
+    }
+    if (opts.status && opts.status !== 'all') {
+      items = items.filter((s) => s.status === opts.status);
+    }
+
+    switch (opts.sort) {
+      case 'old':
+        items = [...items].sort(
+          (a, b) => new Date(a.enrolledAt).getTime() - new Date(b.enrolledAt).getTime(),
+        );
+        break;
+      case 'name':
+        items = [...items].sort((a, b) => a.name.localeCompare(b.name));
+        break;
+      case 'prog':
+        items = [...items].sort((a, b) => b.progressPercent - a.progressPercent);
+        break;
+      default:
+        items = [...items].sort(
+          (a, b) => new Date(b.enrolledAt).getTime() - new Date(a.enrolledAt).getTime(),
+        );
+    }
+
+    const total = items.length;
+    const page = opts.page && opts.page > 0 ? opts.page : 1;
+    const limit = opts.limit && opts.limit > 0 ? Math.min(opts.limit, 1000) : 500;
+    const start = (page - 1) * limit;
+    const paged = items.slice(start, start + limit);
+
+    return {
+      summary,
+      total,
+      page,
+      limit,
+      hasMore: start + limit < total,
+      items: paged,
+    };
+  }
+
+  async getStudentProgress(
+    courseId: string,
+    targetUserId: string,
+    user: { id: string; role: string; tenantId?: string },
+  ) {
+    await this.loadCourseForManage(courseId, user);
+
+    const course: any = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      include: {
+        sections: {
+          orderBy: { order: 'asc' },
+          include: {
+            lessons: {
+              where: { deletedAt: null },
+              orderBy: { order: 'asc' },
+              select: { id: true, title: true },
+            },
+          },
+        },
+      },
+    });
+
+    const lessonIds: string[] = [];
+    const lessonTitleMap = new Map<string, string>();
+    for (const sec of course.sections ?? []) {
+      for (const l of sec.lessons ?? []) {
+        lessonIds.push(l.id);
+        lessonTitleMap.set(l.id, l.title);
+      }
+    }
+
+    const progresses: any[] = lessonIds.length
+      ? await this.prisma.lessonProgress.findMany({
+          where: { userId: targetUserId, lessonId: { in: lessonIds } },
+        })
+      : [];
+    const progressMap = new Map<string, any>(progresses.map((p: any) => [p.lessonId, p]));
+
+    let completedLessons = 0;
+    const sections = (course.sections ?? []).map((sec: any) => {
+      const total = (sec.lessons ?? []).length;
+      const done = (sec.lessons ?? []).filter(
+        (l: any) => progressMap.get(l.id)?.isCompleted,
+      ).length;
+      completedLessons += done;
+      return {
+        id: sec.id,
+        title: sec.title,
+        totalLessons: total,
+        completedLessons: done,
+        progressPercent: total > 0 ? Math.round((done / total) * 100) : 0,
+      };
+    });
+
+    const totalLessons = lessonIds.length;
+    const enrollment: any = await this.prisma.courseEnrollment.findUnique({
+      where: { userId_courseId: { userId: targetUserId, courseId } },
+    });
+    const progressPercent =
+      enrollment?.progressPercent ??
+      (totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0);
+
+    // --- Kuis: attempt selesai terakhir per kuis di course ini ---
+    const attempts: any[] = await this.prisma.quizAttempt.findMany({
+      where: {
+        userId: targetUserId,
+        status: 'completed',
+        quiz: { courseId, deletedAt: null },
+      },
+      include: {
+        quiz: { select: { id: true, title: true } },
+        details: { select: { isCorrect: true } },
+      },
+      orderBy: { submittedAt: 'desc' },
+    });
+    const latestByQuiz = new Map<string, any>();
+    for (const a of attempts) {
+      if (!latestByQuiz.has(a.quizId)) latestByQuiz.set(a.quizId, a);
+    }
+    const quizzes = [...latestByQuiz.values()].map((a: any) => ({
+      quizId: a.quizId,
+      title: a.quiz?.title ?? 'Kuis',
+      score: Number(a.score),
+      correctCount: (a.details ?? []).filter((d: any) => d.isCorrect).length,
+      totalQuestions: (a.details ?? []).length,
+      submittedAt: a.submittedAt,
+      isLate: a.isLate ?? false,
+    }));
+    const avgQuizScore = quizzes.length
+      ? Math.round((quizzes.reduce((s, q) => s + q.score, 0) / quizzes.length) * 10) / 10
+      : null;
+
+    // --- Tugas: submission siswa di course ini ---
+    const submissions: any[] = await this.prisma.assignmentSubmission.findMany({
+      where: {
+        userId: targetUserId,
+        assignment: { courseId, deletedAt: null },
+      },
+      include: {
+        assignment: { select: { id: true, title: true, maxGrade: true } },
+      },
+      orderBy: { submittedAt: 'desc' },
+    });
+    const assignments = submissions.map((s: any) => ({
+      assignmentId: s.assignmentId,
+      title: s.assignment?.title ?? 'Tugas',
+      status: s.grade !== null && s.grade !== undefined ? 'graded' : 'pending',
+      score: s.grade,
+      maxGrade: s.assignment?.maxGrade ?? 100,
+      submittedAt: s.submittedAt,
+    }));
+
+    // --- Aktivitas terakhir (gabungan, 5 terbaru) ---
+    const acts: { text: string; at: Date }[] = [];
+    for (const p of progresses) {
+      if (p.isCompleted) {
+        acts.push({
+          text: `Menyelesaikan materi ${lessonTitleMap.get(p.lessonId) ?? ''}`,
+          at: p.completedAt ?? p.updatedAt,
+        });
+      }
+    }
+    for (const a of attempts) {
+      const score10 = parseFloat((Number(a.score) / 10).toFixed(1));
+      acts.push({
+        text: `Menyelesaikan kuis "${a.quiz?.title ?? 'Kuis'}" (nilai ${score10}/10)`,
+        at: a.submittedAt ?? a.updatedAt,
+      });
+    }
+    for (const s of submissions) {
+      acts.push({
+        text: `Mengumpulkan tugas "${s.assignment?.title ?? 'Tugas'}"`,
+        at: s.submittedAt,
+      });
+    }
+    acts.sort((x, y) => new Date(y.at).getTime() - new Date(x.at).getTime());
+    const activities = acts.slice(0, 5);
+
+    return {
+      userId: targetUserId,
+      progressPercent,
+      completedLessons,
+      totalLessons,
+      avgQuizScore,
+      sections,
+      quizzes,
+      assignments,
+      activities,
     };
   }
 }

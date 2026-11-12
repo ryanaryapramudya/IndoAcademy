@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
 import {
   BookOpen, Trophy, ArrowRight, Award, Loader2, Check, Clock,
@@ -10,6 +11,7 @@ import {
 
 export interface DashboardCourse {
   id: string;
+  slug?: string;
   title: string;
   description: string;
   category: string;
@@ -61,11 +63,15 @@ export default function DashboardCourseCard({
 }) {
   const [claiming, setClaiming] = useState(false);
   const [imgOk, setImgOk] = useState(true);
+  const router = useRouter();
 
   const img = thumbUrl(course.thumbnail);
   const showImg = !!img && imgOk;
   const done = course.progressPercent >= 100;
-  const learnHref = `/kelas/${course.id}${course.nextLessonId ? `?lesson=${course.nextLessonId}` : ''}`;
+  const learnHref = `/kelas/${(course as any).slug || course.id}`;
+  const handleLearnClick = () => {
+    try { sessionStorage.setItem('autoOpenPlayer', '1'); } catch {} 
+  };
 
   const handleClaim = async () => {
     if (claiming) return;
@@ -81,11 +87,12 @@ export default function DashboardCourseCard({
   };
   const primaryBtn =
     'flex-1 py-3 rounded-xl text-white font-bold text-sm shadow-md transition-all inline-flex items-center justify-center gap-2 cursor-pointer';
-  const ghostBtn =
-    'px-[26px] py-3 rounded-xl font-bold text-sm transition-all inline-flex items-center justify-center cursor-pointer border-[1.5px] border-slate-200 text-slate-700 hover:bg-slate-50';
 
   return (
-    <div className="bg-white rounded-[20px] overflow-hidden border border-[#E8EEF7] shadow-[0_8px_24px_rgba(15,35,80,0.06)] hover:shadow-[0_18px_44px_rgba(15,35,80,0.12)] hover:-translate-y-1 transition-all flex flex-col group">
+    <div
+      onClick={() => router.push(`/kelas/${course.slug || course.id}`)}
+      className="bg-white rounded-[20px] overflow-hidden border border-[#E8EEF7] shadow-[0_8px_24px_rgba(15,35,80,0.06)] hover:shadow-[0_18px_44px_rgba(15,35,80,0.12)] hover:-translate-y-1 transition-all flex flex-col group cursor-pointer"
+    >
       {/* Thumbnail — ikut desain /kelas-terbuka */}
       <div
         className="relative h-[190px] overflow-hidden flex-shrink-0"
@@ -175,50 +182,36 @@ export default function DashboardCourseCard({
           />
         </div>
 
-        {/* Tombol aksi */}
-        <div className="mt-auto">
+        {/* Tombol aksi — klik kartu = ke detail */}
+        <div className="mt-auto" onClick={(e) => e.stopPropagation()}>
           {!done ? (
             <Link
               href={learnHref}
+              onClick={(e) => { e.stopPropagation(); handleLearnClick(); }}
               className={`${primaryBtn} bg-green-600 hover:bg-green-700 shadow-green-500/25 w-full`}
             >
               Lanjut Belajar
               <ArrowRight size={16} />
             </Link>
-          ) : (
-            <div className="flex gap-2">
-              {course.certificateToken ? (
-                <Link
-                  href={`/wallet/${course.certificateToken}`}
-                  className={`${primaryBtn} bg-gradient-to-r from-amber-600 to-amber-500 hover:brightness-105 shadow-amber-500/25`}
-                >
-                  <Trophy size={16} />
-                  Lihat Sertifikat
-                </Link>
-              ) : course.hasCertificate ? (
-                <button
-                  onClick={handleClaim}
-                  disabled={claiming}
-                  className={`${primaryBtn} bg-blue-600 hover:bg-blue-700 disabled:opacity-60 shadow-blue-500/25`}
-                >
-                  {claiming ? <Loader2 size={16} className="animate-spin" /> : <Award size={16} />}
-                  {claiming ? 'Mengklaim...' : 'Klaim Sertifikat'}
-                </button>
-              ) : (
-                <Link
-                  href={`/kelas/${course.id}`}
-                  className={`${primaryBtn} bg-blue-600 hover:bg-blue-700 shadow-blue-500/25`}
-                >
-                  Lihat Detail
-                </Link>
-              )}
-              {(course.certificateToken || course.hasCertificate) && (
-                <Link href={`/kelas/${course.id}`} className={ghostBtn}>
-                  Detail
-                </Link>
-              )}
-            </div>
-          )}
+          ) : course.certificateToken ? (
+            <Link
+              href={`/wallet/${course.certificateToken}`}
+              onClick={(e) => e.stopPropagation()}
+              className={`${primaryBtn} bg-gradient-to-r from-amber-600 to-amber-500 hover:brightness-105 shadow-amber-500/25 w-full`}
+            >
+              <Award size={16} />
+              Lihat Sertifikat
+            </Link>
+          ) : course.hasCertificate ? (
+            <button
+              onClick={(e) => { e.stopPropagation(); handleClaim(); }}
+              disabled={claiming}
+              className={`${primaryBtn} bg-blue-600 hover:bg-blue-700 disabled:opacity-60 shadow-blue-500/25 w-full`}
+            >
+              {claiming ? <Loader2 size={16} className="animate-spin" /> : <Award size={16} />}
+              {claiming ? 'Mengklaim...' : 'Klaim Sertifikat'}
+            </button>
+          ) : null}
         </div>
       </div>
     </div>

@@ -15,6 +15,8 @@ interface SearchableSelectProps {
   placeholder?: string;
   icon?: React.ReactNode;
   disabled?: boolean;
+  searchPlaceholder?: string;
+  emptyText?: string;
 }
 
 export default function SearchableSelect({
@@ -24,6 +26,8 @@ export default function SearchableSelect({
   placeholder = 'Pilih...',
   icon,
   disabled = false,
+  searchPlaceholder = 'Cari institusi...',
+  emptyText = 'Belum ada institusi tersedia.',
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -163,7 +167,7 @@ export default function SearchableSelect({
                   setActiveIndex(0);
                 }}
                 onKeyDown={onSearchKey}
-                placeholder="Cari institusi..."
+                placeholder={searchPlaceholder}
                 className="w-full bg-slate-50 border border-slate-200 rounded-[10px] pl-9 pr-3 py-2.5 text-[13.5px] font-medium text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition-all"
               />
             </div>
@@ -171,7 +175,7 @@ export default function SearchableSelect({
           <div ref={listRef} className="max-h-56 overflow-y-auto py-1.5">
             {filtered.length === 0 ? (
               <p className="px-4 py-6 text-center text-[13px] font-medium text-slate-400">
-                {query ? `Tidak ada hasil untuk "${query}"` : 'Belum ada institusi tersedia.'}
+                {query ? `Tidak ada hasil untuk "${query}"` : emptyText}
               </p>
             ) : (
               filtered.map((opt, idx) => {

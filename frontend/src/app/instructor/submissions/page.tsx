@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import api from '@/lib/api';
+import LexkitEditor from '@/components/LexkitEditor';
 import {
   FileText,
   CheckCircle2,
@@ -59,6 +60,7 @@ interface Submission {
   grade: number | null;
   mentorFeedback: string | null;
   status: 'pending' | 'graded' | 'revision_required';
+  isLate?: boolean;
   assignment: Assignment;
   user: Learner;
 }
@@ -75,6 +77,8 @@ export default function InstructorSubmissionsPage() {
   const [activeSubmission, setActiveSubmission] = useState<Submission | null>(null);
   const [grade, setGrade] = useState<number>(90);
   const [instructorFeedback, setInstructorFeedback] = useState<string>('');
+  // LexkitEditor hanya memuat nilai awal sekali per mount — naikkan key ini untuk memuat ulang isi editor (mis. saat template diklik)
+  const [feedbackEditorKey, setFeedbackEditorKey] = useState(0);
   const [submissionStatus, setSubmissionStatus] = useState<'graded' | 'revision_required'>('graded');
   const [gradingSubmitting, setGradingSubmitting] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -181,6 +185,11 @@ export default function InstructorSubmissionsPage() {
 
     if (grade < 0 || grade > 100) {
       setMessage({ type: 'error', text: 'Skor nilai harus berada di antara 0 sampai 100.' });
+      return;
+    }
+
+    if (!instructorFeedback.replace(/<[^>]*>/g, '').trim()) {
+      setMessage({ type: 'error', text: 'Catatan & masukan mentor (feedback) wajib diisi.' });
       return;
     }
 
@@ -343,6 +352,11 @@ export default function InstructorSubmissionsPage() {
                       <span>
                         Dikirim pada: {new Date(activeSubmission.submittedAt).toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'short' })}
                       </span>
+                      {activeSubmission.isLate && (
+                        <span className="px-2 py-0.5 bg-amber-100 text-amber-800 font-bold rounded-md border border-amber-200">
+                          Terlambat
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -506,14 +520,15 @@ export default function InstructorSubmissionsPage() {
                     <label className="block text-xs font-black uppercase tracking-wider text-slate-700">
                       Catatan & Masukan Mentor (Feedback)
                     </label>
-                    <textarea
-                      required
-                      rows={4}
-                      value={instructorFeedback}
-                      onChange={(e) => setInstructorFeedback(e.target.value)}
-                      placeholder="Tuliskan ulasan apresiasi atau catatan yang perlu diperbaiki oleh siswa..."
-                      className="w-full bg-white border border-slate-300 rounded-2xl p-4 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 resize-none leading-relaxed shadow-xs"
-                    />
+                    <div className="rounded-2xl border border-slate-300 overflow-hidden focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/30 transition-all shadow-xs bg-white">
+                      <LexkitEditor
+                        key={`${activeSubmission?.id ?? 'none'}-${feedbackEditorKey}`}
+                        value={instructorFeedback}
+                        onChange={(html) => setInstructorFeedback(html)}
+                        placeholder="Tuliskan ulasan apresiasi atau catatan yang perlu diperbaiki oleh siswa..."
+                        className="min-h-[140px] bg-white"
+                      />
+                    </div>
 
                     {/* Quick Feedback Chips */}
                     <div className="space-y-1.5 pt-1">
@@ -523,7 +538,7 @@ export default function InstructorSubmissionsPage() {
                           <button
                             key={idx}
                             type="button"
-                            onClick={() => setInstructorFeedback(item.text)}
+                            onClick={() => { setInstructorFeedback(item.text); setFeedbackEditorKey((k) => k + 1); }}
                             className="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-[11px] font-bold rounded-lg transition-all cursor-pointer border border-slate-200/60"
                           >
                             {item.label}
@@ -815,6 +830,11 @@ export default function InstructorSubmissionsPage() {
                               <span>
                                 Dikirim: {new Date(sub.submittedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                               </span>
+                              {sub.isLate && (
+                                <span className="px-2 py-0.5 bg-amber-100 text-amber-800 font-bold rounded-md border border-amber-200">
+                                  Terlambat
+                                </span>
+                              )}
                               <span>•</span>
                               <span className="inline-flex items-center gap-1.5">
                                 {hasLink && (

@@ -89,8 +89,7 @@ interface Course {
   description: string;
   level: string;
   estimatedDuration?: number;
-  trailerYoutubeId?: string;
-  categoryId: string;
+  categoryId: string | null;
   thumbnailPath?: string;
   visibility?: CourseVisibility;
   _count?: {
@@ -101,6 +100,13 @@ interface Course {
   prerequisites?: string[];
   category?: Category;
   sections?: Section[];
+}
+
+function resolveFileUrl(path?: string | null): string {
+  if (!path) return '';
+  return path.startsWith('http')
+    ? path
+    : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${path}`;
 }
 
 export default function InstructorCoursesPage() {
@@ -135,7 +141,6 @@ export default function InstructorCoursesPage() {
 
   // Multi-photo Upload (Max 6, Photo 1 = Thumbnail)
   const [photos, setPhotos] = useState<string[]>([]);
-  const [trailerYoutubeId, setTrailerYoutubeId] = useState('');
 
   // Status (Draft / Published / Archived)
   const [status, setStatus] = useState<'draft' | 'published' | 'archived'>('draft');
@@ -365,12 +370,20 @@ export default function InstructorCoursesPage() {
   // Quiz Specific State
   const [quizPassingGrade, setQuizPassingGrade] = useState<number>(75);
   const [quizTimerMinutes, setQuizTimerMinutes] = useState<number>(15);
+  const [quizTimerEnabled, setQuizTimerEnabled] = useState<boolean>(true);
   const [quizAllowRetake, setQuizAllowRetake] = useState<boolean>(true);
+  const [quizAllowRetryAfterComplete, setQuizAllowRetryAfterComplete] = useState<boolean>(true);
   const [quizMaxAttempts, setQuizMaxAttempts] = useState<number>(0); // 0 = Tanpa Batas, 1 = 1x, N = Nx
+  const [quizDueDateEnabled, setQuizDueDateEnabled] = useState<boolean>(false);
+  const [quizDueDate, setQuizDueDate] = useState<string>('');
+  const [quizLatePolicy, setQuizLatePolicy] = useState<'accept-marked' | 'reject'>('accept-marked');
+  const editLessonQuizReqRef = React.useRef(0);
   const [quizQuestions, setQuizQuestions] = useState<
     Array<{
+      id?: string;
       questionText: string;
       options: string[];
+      optionIds?: (string | null)[];
       correctOptionIndex: number;
       explanation?: string;
     }>
@@ -427,21 +440,6 @@ export default function InstructorCoursesPage() {
       .replace(/[^\w\s-]/g, '')
       .replace(/[\s_-]+/g, '-')
       .replace(/^-+|-+$/g, '');
-  };
-
-  // Helper Extract YouTube Video ID
-  const extractYoutubeId = (urlOrId: string) => {
-    if (!urlOrId) return '';
-    const trimmed = urlOrId.trim();
-    const regExp = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})/;
-    const match = trimmed.match(regExp);
-    if (match && match[1]) {
-      return match[1];
-    }
-    if (/^[\w-]{11}$/.test(trimmed)) {
-      return trimmed;
-    }
-    return trimmed;
   };
 
   const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -517,9 +515,7 @@ export default function InstructorCoursesPage() {
     setVisibility('public');
     setPhotos([]);
     setEstimatedDuration(12);
-    if (categories.length > 0) {
-      setCategoryId(categories[0].id);
-    }
+    setCategoryId('');
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('action', 'create');
@@ -544,11 +540,10 @@ export default function InstructorCoursesPage() {
       Array.isArray(course.prerequisites) ? (course.prerequisites as string[]) : []
     );
     setLevel(course.level || 'beginner');
-    setCategoryId(course.categoryId);
+    setCategoryId(course.categoryId || '');
     setEstimatedDuration(Math.round((course.estimatedDuration || 720) / 60) || 12);
     // Photos, Trailer & Status
     setPhotos(course.thumbnailPath ? [course.thumbnailPath] : []);
-    setTrailerYoutubeId(course.trailerYoutubeId || '');
     setStatus(course.visibility === 'private' ? 'draft' : 'published');
     const existingVisibility = course.visibility;
     setVisibility(existingVisibility === 'public' || existingVisibility === 'tenant' || existingVisibility === 'private' ? existingVisibility : 'private');
@@ -572,7 +567,6 @@ export default function InstructorCoursesPage() {
     }
     setShowCourseModal(false);
     setEditingCourse(null);
-    setTrailerYoutubeId('');
   };
 
   // Upload handler for up to 6 photos
@@ -641,9 +635,6 @@ export default function InstructorCoursesPage() {
     try {
       const response = await api.get('/courses/categories');
       setCategories(response.data);
-      if (response.data.length > 0) {
-        setCategoryId(response.data[0].id);
-      }
     } catch (err) {
       console.error('Gagal mengambil daftar kategori:', err);
     }
@@ -892,6 +883,10 @@ export default function InstructorCoursesPage() {
   const [assignmentMaxScore, setAssignmentMaxScore] = useState<number>(100);
   const [assignmentAllowResubmit, setAssignmentAllowResubmit] = useState<boolean>(true);
   const [assignmentMaxAttempts, setAssignmentMaxAttempts] = useState<number>(0); // 0 = Unlimited (Nonaktif), 1 = 1x, N = Nx (Aktif)
+  const [assignmentDueDateEnabled, setAssignmentDueDateEnabled] = useState<boolean>(false);
+  const [assignmentDueDate, setAssignmentDueDate] = useState<string>('');
+  const [assignmentRequireGrading, setAssignmentRequireGrading] = useState<boolean>(false);
+  const [assignmentLatePolicy, setAssignmentLatePolicy] = useState<'accept-marked' | 'reject'>('accept-marked');
 
   const handleAddRubric = () => {
     setAssignmentRubrics(prev => [...prev, '']);
@@ -928,8 +923,15 @@ export default function InstructorCoursesPage() {
     setLessonYoutubeId('');
     setLessonDuration(10);
     setQuizQuestions([]);
+    setQuizDueDateEnabled(false);
+    setQuizDueDate('');
+    setQuizLatePolicy('accept-marked');
     setAssignmentRubrics([]);
     setAssignmentRubric('');
+    setAssignmentDueDateEnabled(false);
+    setAssignmentDueDate('');
+    setAssignmentRequireGrading(false);
+    setAssignmentLatePolicy('accept-marked');
     setCollapsedSections(prev => ({ ...prev, [sectionId]: false }));
 
     if (typeof window !== 'undefined') {
@@ -959,6 +961,14 @@ export default function InstructorCoursesPage() {
     }
   };
 
+  // Format ISO -> nilai input datetime-local (waktu lokal, bukan UTC)
+  const toDatetimeLocalValue = (iso: string) => {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
   const getLessonContentPayload = () => {
     if (lessonType === 'text') return lessonContent;
     if (lessonType === 'assignment') {
@@ -970,15 +980,21 @@ export default function InstructorCoursesPage() {
         maxScore: assignmentMaxScore,
         allowResubmit: assignmentMaxAttempts !== 1,
         maxAttempts: assignmentMaxAttempts,
+        dueDate: assignmentDueDateEnabled && assignmentDueDate ? new Date(assignmentDueDate).toISOString() : null,
+        requireGrading: assignmentRequireGrading,
+        latePolicy: assignmentLatePolicy,
       });
     }
     if (lessonType === 'quiz') {
       return JSON.stringify({
         instructions: lessonContent,
         passingGrade: quizPassingGrade,
-        timerMinutes: quizTimerMinutes,
+        timerMinutes: quizTimerEnabled ? quizTimerMinutes : null,
         allowRetake: quizMaxAttempts !== 1,
         maxAttempts: quizMaxAttempts,
+        allowRetryAfterComplete: quizAllowRetryAfterComplete,
+        dueDate: quizDueDateEnabled && quizDueDate ? new Date(quizDueDate).toISOString() : null,
+        latePolicy: quizLatePolicy,
         questions: quizQuestions,
       });
     }
@@ -1007,13 +1023,23 @@ export default function InstructorCoursesPage() {
     // Parse Quiz & Assignment payload
     if (lesson.type === 'quiz') {
       setQuizQuestions([]);
+      setQuizDueDateEnabled(false);
+      setQuizDueDate('');
+      setQuizLatePolicy('accept-marked');
       if (lesson.content) {
         try {
           const parsed = JSON.parse(lesson.content);
+          // Fallback legacy: lesson lama yang content-nya masih berisi soal
           if (parsed.questions && Array.isArray(parsed.questions)) setQuizQuestions(parsed.questions);
           if (parsed.passingGrade) setQuizPassingGrade(parsed.passingGrade);
-          if (parsed.timerMinutes) setQuizTimerMinutes(parsed.timerMinutes);
+          if (parsed.timerMinutes) {
+            setQuizTimerMinutes(parsed.timerMinutes);
+            setQuizTimerEnabled(true);
+          } else {
+            setQuizTimerEnabled(false);
+          }
           if (parsed.allowRetake !== undefined) setQuizAllowRetake(parsed.allowRetake);
+          if (parsed.allowRetryAfterComplete !== undefined) setQuizAllowRetryAfterComplete(Boolean(parsed.allowRetryAfterComplete));
           if (parsed.maxAttempts !== undefined) {
             setQuizMaxAttempts(Number(parsed.maxAttempts));
           } else if (parsed.allowRetake === false) {
@@ -1021,12 +1047,59 @@ export default function InstructorCoursesPage() {
           } else {
             setQuizMaxAttempts(0);
           }
+          if (parsed.dueDate) {
+            setQuizDueDateEnabled(true);
+            setQuizDueDate(toDatetimeLocalValue(parsed.dueDate));
+          }
+          setQuizLatePolicy(parsed.latePolicy === 'reject' ? 'reject' : 'accept-marked');
           setLessonContent(parsed.instructions || '');
         } catch (e) {
           setLessonContent(lesson.content);
           setQuizQuestions([]);
         }
       }
+      // D2: muat soal dari Quiz row tertaut (sumber kebenaran baru). Bila
+      // tidak ada Quiz row (lesson lama sebelum backfill), nilai fallback
+      // legacy di atas dipertahankan. Guard reqId mencegah fetch lesson lama
+      // menimpa form lesson lain yang dibuka berurutan cepat.
+      const quizReqId = ++editLessonQuizReqRef.current;
+      api.get(`/quizzes/by-lesson/${lesson.id}`)
+        .then((res) => {
+          if (quizReqId !== editLessonQuizReqRef.current) return;
+          const q = res.data;
+          if (!q) return;
+          if (Array.isArray(q.questions)) {
+            setQuizQuestions(q.questions.map((qq: any) => ({
+              id: qq.id,
+              questionText: qq.questionText,
+              options: (qq.answers ?? []).map((a: any) => a.answerText),
+              optionIds: (qq.answers ?? []).map((a: any) => a.id),
+              correctOptionIndex: Math.max(0, (qq.answers ?? []).findIndex((a: any) => a.isCorrect)),
+              explanation: qq.explanation || '',
+            })));
+          }
+          if (q.passingGrade) setQuizPassingGrade(q.passingGrade);
+          if (q.timer) {
+            setQuizTimerMinutes(q.timer);
+            setQuizTimerEnabled(true);
+          } else {
+            setQuizTimerEnabled(false);
+          }
+          if (q.maxAttempts !== undefined && q.maxAttempts !== null) {
+            setQuizMaxAttempts(Number(q.maxAttempts));
+            setQuizAllowRetake(Number(q.maxAttempts) !== 1);
+            if (q.allowRetryAfterComplete !== undefined && q.allowRetryAfterComplete !== null) setQuizAllowRetryAfterComplete(Boolean(q.allowRetryAfterComplete));
+          }
+          if (q.dueDate) {
+            setQuizDueDateEnabled(true);
+            setQuizDueDate(toDatetimeLocalValue(q.dueDate));
+          } else {
+            setQuizDueDateEnabled(false);
+            setQuizDueDate('');
+          }
+          setQuizLatePolicy(q.latePolicy === 'reject' ? 'reject' : 'accept-marked');
+        })
+        .catch(() => { /* tidak ada Quiz row / gagal fetch: pakai fallback legacy */ });
     } else if (lesson.type === 'assignment' && lesson.content) {
       try {
         const parsed = JSON.parse(lesson.content);
@@ -1055,6 +1128,15 @@ export default function InstructorCoursesPage() {
           setAssignmentMaxAttempts(0);
           setAssignmentAllowResubmit(true);
         }
+        if (parsed.dueDate) {
+          setAssignmentDueDateEnabled(true);
+          setAssignmentDueDate(toDatetimeLocalValue(parsed.dueDate));
+        } else {
+          setAssignmentDueDateEnabled(false);
+          setAssignmentDueDate('');
+        }
+        setAssignmentRequireGrading(parsed.requireGrading === true);
+        setAssignmentLatePolicy(parsed.latePolicy === 'reject' ? 'reject' : 'accept-marked');
         setLessonContent(parsed.instructions || '');
       } catch (e) {
         setLessonContent(lesson.content);
@@ -1067,6 +1149,14 @@ export default function InstructorCoursesPage() {
   const handleSaveEditLesson = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingLessonId || !lessonTitle.trim() || !lessonSlug.trim() || !activeCourseForSyllabus) return;
+    if (lessonType === 'assignment' && assignmentDueDateEnabled && !assignmentDueDate) {
+      setMessage({ type: 'error', text: 'Tenggat pengumpulan wajib diisi saat Batas Waktu aktif.' });
+      return;
+    }
+    if (lessonType === 'quiz' && quizDueDateEnabled && !quizDueDate) {
+      setMessage({ type: 'error', text: 'Tenggat kuis wajib diisi saat Tenggat Kuis aktif.' });
+      return;
+    }
 
     const payload = {
       title: lessonTitle,
@@ -1109,6 +1199,14 @@ export default function InstructorCoursesPage() {
   const handleAddLesson = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeAddLessonSectionId || !lessonTitle.trim() || !lessonSlug.trim() || !activeCourseForSyllabus) return;
+    if (lessonType === 'assignment' && assignmentDueDateEnabled && !assignmentDueDate) {
+      setMessage({ type: 'error', text: 'Tenggat pengumpulan wajib diisi saat Batas Waktu aktif.' });
+      return;
+    }
+    if (lessonType === 'quiz' && quizDueDateEnabled && !quizDueDate) {
+      setMessage({ type: 'error', text: 'Tenggat kuis wajib diisi saat Tenggat Kuis aktif.' });
+      return;
+    }
 
     const section = activeCourseForSyllabus.sections?.find(s => s.id === activeAddLessonSectionId);
     const order = (section?.lessons?.length || 0) + 1;
@@ -1183,7 +1281,7 @@ export default function InstructorCoursesPage() {
 
   const handleSubmitCourse = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !slug || !categoryId) return;
+    if (!title || !slug) return;
 
     setFormSubmitting(true);
     setMessage(null);
@@ -1201,8 +1299,7 @@ export default function InstructorCoursesPage() {
       prerequisites: filteredAudience,
       level,
       estimatedDuration: editingCourse ? (editingCourse.estimatedDuration || 0) : 0,
-      trailerYoutubeId: extractYoutubeId(trailerYoutubeId) || undefined,
-      categoryId,
+      categoryId: categoryId || null,
       thumbnailPath,
       visibility: status === 'published' ? visibility : 'private',
     };
@@ -1799,8 +1896,8 @@ export default function InstructorCoursesPage() {
                                               </div>
                                             </div>
 
-                                            {/* Baris 1: Grid 2 Kolom Parameter Tugas (Maksimal Nilai & Batasi Pengumpulan) */}
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                                            {/* Baris 1: Grid 3 Kolom Parameter Tugas (Maksimal Nilai & Batasi Pengumpulan) */}
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                                               {/* Kolom 1: Maksimal Nilai */}
                                               <div className="bg-slate-50/70 p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
                                                 <div>
@@ -1910,9 +2007,123 @@ export default function InstructorCoursesPage() {
                                                   </div>
                                                 )}
                                               </div>
-                                            </div>
 
-                                            {/* Baris 2: Rubrik Penilaian (Full-Width Card - Model Poin Utama & Target Kelas) */}
+                                              {/* Kolom 3: Harus Dinilai Dulu (Gating Tugas) */}
+                                                                                        <div className="bg-slate-50/70 p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
+                                                                                          <div className="flex items-start justify-between gap-3">
+                                                                                            <div>
+                                                                                              <div className="flex items-center gap-2">
+                                                                                                <Lock size={16} className="text-blue-600" />
+                                                                                                <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                                                                                                  Harus Dinilai Dulu
+                                                                                                </span>
+                                                                                              </div>
+                                                                                              <p className="text-xs text-slate-500 font-medium mt-1">
+                                                                                                Siswa baru bisa membuka materi berikutnya setelah instruktur menilai & menyetujui (ACC) tugas ini.
+                                                                                              </p>
+                                                                                            </div>
+                                                                                            <button
+                                                                                              type="button"
+                                                                                              onClick={() => setAssignmentRequireGrading(!assignmentRequireGrading)}
+                                                                                              className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${assignmentRequireGrading
+                                                                                                ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20'
+                                                                                                : 'bg-slate-300 ring-1 ring-slate-300'
+                                                                                              }`}
+                                                                                              aria-label="Toggle Harus Dinilai Dulu"
+                                                                                            >
+                                                                                              <div
+                                                                                                className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${assignmentRequireGrading ? 'translate-x-5' : 'translate-x-0'
+                                                                                                }`}
+                                                                                              />
+                                                                                            </button>
+                                                                                          </div>
+                                                                                          <div className="h-[46px] bg-white border border-slate-200 rounded-xl px-4 flex items-center justify-between text-xs font-bold text-slate-500 shadow-2xs">
+                                                                                            <span>Status Gating:</span>
+                                                                                            <span className="text-[11px] font-black text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                                                                                              {assignmentRequireGrading ? 'Aktif — Materi Berikutnya Terkunci' : 'Nonaktif'}
+                                                                                            </span>
+                                                                                          </div>
+                                                                                        </div>
+                                            </div>
+                                                                                        {/* Batas Waktu (Tenggat Pengumpulan) */}
+                                              <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
+                                                <div className="flex items-start justify-between gap-3">
+                                                  <div>
+                                                    <div className="flex items-center gap-2">
+                                                      <Clock size={16} className="text-blue-600" />
+                                                      <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                                                        Batas Waktu
+                                                      </span>
+                                                    </div>
+                                                    <p className="text-xs text-slate-500 font-medium mt-1">
+                                                      {assignmentDueDateEnabled
+                                                        ? 'Tenggat pengumpulan tugas siswa.'
+                                                        : 'Tanpa tenggat pengumpulan.'}
+                                                    </p>
+                                                  </div>
+                                            
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      setAssignmentDueDateEnabled(!assignmentDueDateEnabled);
+                                                    }}
+                                                    className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${assignmentDueDateEnabled
+                                                      ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20'
+                                                      : 'bg-slate-300 ring-1 ring-slate-300'
+                                                      }`}
+                                                    aria-label="Toggle Batas Waktu Tugas"
+                                                  >
+                                                    <div
+                                                      className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${assignmentDueDateEnabled ? 'translate-x-5' : 'translate-x-0'
+                                                        }`}
+                                                    />
+                                                  </button>
+                                                </div>
+                                            
+                                                {assignmentDueDateEnabled ? (
+                                                  <div className="animate-in fade-in duration-150">
+                                                    <input
+                                                      type="datetime-local"
+                                                      value={assignmentDueDate}
+                                                      onChange={(e) => setAssignmentDueDate(e.target.value)}
+                                                      className="w-full bg-white hover:border-slate-300 focus:border-blue-600 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all shadow-2xs"
+                                                    />
+                                                  </div>
+                                                ) : (
+                                                  <div className="h-[46px] bg-white border border-slate-200 rounded-xl px-4 flex items-center justify-between text-xs font-bold text-slate-500 shadow-2xs">
+                                                    <span>Status Tenggat:</span>
+                                                    <span className="text-[11px] font-black text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                                                      Tanpa Tenggat
+                                                    </span>
+                                                  </div>
+                                                )}
+                                                {assignmentDueDateEnabled && (
+                                                  <div className="animate-in fade-in duration-150 space-y-2">
+                                                    <span className="text-xs font-bold text-slate-500">Jika terlambat:</span>
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => setAssignmentLatePolicy('accept-marked')}
+                                                        className={`px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-extrabold transition-all ${assignmentLatePolicy === 'accept-marked' ? 'bg-blue-600 text-white shadow-blue-500/25' : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
+                                                      >
+                                                        Terima & tandai Terlambat
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => setAssignmentLatePolicy('reject')}
+                                                        className={`px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-extrabold transition-all ${assignmentLatePolicy === 'reject' ? 'bg-blue-600 text-white shadow-blue-500/25' : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
+                                                      >
+                                                        Tolak pengumpulan
+                                                      </button>
+                                                    </div>
+                                                    <p className="text-[11px] leading-relaxed text-slate-500 font-medium">
+                                                      {assignmentLatePolicy === 'reject'
+                                                        ? 'Pengumpulan lewat tenggat ditolak. Resubmit revisi dari instruktur tetap diizinkan.'
+                                                        : 'Pengumpulan lewat tenggat tetap diterima dan ditandai Terlambat.'}
+                                                    </p>
+                                                  </div>
+                                                )}</div>
+                                                                                        {/* Baris 2: Rubrik Penilaian (Full-Width Card - Model Poin Utama & Target Kelas) */}
                                             <div className="bg-slate-50/70 border border-slate-200/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
                                               <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 pb-3">
                                                 <div className="flex items-center gap-2.5">
@@ -1981,7 +2192,7 @@ export default function InstructorCoursesPage() {
                                         ) : lessonType === 'quiz' ? (
                                           <div className="space-y-6">
                                             {/* Baris 1: Grid 3 Kolom Parameter Kuis */}
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                               {/* Kolom 1: Passing Grade (%) */}
                                               <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
                                                 <div>
@@ -2010,35 +2221,8 @@ export default function InstructorCoursesPage() {
                                                 </div>
                                               </div>
 
-                                              {/* Kolom 2: Batas Waktu (Menit) */}
-                                              <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
-                                                <div>
-                                                  <div className="flex items-center gap-2">
-                                                    <Clock size={16} className="text-blue-600" />
-                                                    <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
-                                                      Batas Waktu
-                                                    </span>
-                                                  </div>
-                                                  <p className="text-xs text-slate-500 font-medium mt-1">
-                                                    Durasi pengerjaan kuis siswa.
-                                                  </p>
-                                                </div>
-                                                <div className="relative">
-                                                  <input
-                                                    type="number"
-                                                    min={0}
-                                                    value={quizTimerMinutes}
-                                                    onChange={(e) => setQuizTimerMinutes(Number(e.target.value))}
-                                                    className="w-full bg-white hover:border-slate-300 focus:border-blue-600 border border-slate-200 rounded-xl pl-4 pr-16 py-2.5 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all shadow-2xs"
-                                                  />
-                                                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500 pointer-events-none">
-                                                    Menit
-                                                  </span>
-                                                </div>
-                                              </div>
-
                                               {/* Kolom 3: Batasi Kesempatan Mengulang */}
-                                              <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3 sm:col-span-2 lg:col-span-1">
+                                              <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
                                                 <div className="flex items-start justify-between gap-3">
                                                   <div>
                                                     <div className="flex items-center gap-2">
@@ -2118,6 +2302,162 @@ export default function InstructorCoursesPage() {
                                                   </div>
                                                 )}
                                               </div>
+                                              {/* Mengulang Setelah Selesai */}
+                                              <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3 sm:col-span-2">
+                                                <div className="flex items-start justify-between gap-3">
+                                                  <div>
+                                                    <div className="flex items-center gap-2">
+                                                      <RotateCcw size={16} className="text-blue-600 shrink-0" />
+                                                      <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">Mengulang Setelah Selesai</span>
+                                                    </div>
+                                                    <p className="text-xs text-slate-500 font-medium mt-1">{quizAllowRetryAfterComplete ? 'Siswa boleh mencoba lagi setelah lesson selesai.' : 'Tombol Coba Lagi hilang setelah lesson selesai.'}</p>
+                                                  </div>
+                                                  <button type="button" onClick={() => setQuizAllowRetryAfterComplete(!quizAllowRetryAfterComplete)} className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${quizAllowRetryAfterComplete ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20' : 'bg-slate-300 ring-1 ring-slate-300'}`} aria-label="Toggle Mengulang Setelah Selesai">
+                                                    <div className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${quizAllowRetryAfterComplete ? 'translate-x-5' : 'translate-x-0'}`} />
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            </div>
+
+                                            {/* Batas Waktu (Menit) */}
+                                            <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
+                                              <div className="flex items-start justify-between gap-3">
+                                                <div>
+                                                  <div className="flex items-center gap-2">
+                                                    <Clock size={16} className="text-blue-600" />
+                                                    <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                                                      Batas Waktu
+                                                    </span>
+                                                  </div>
+                                                  <p className="text-xs text-slate-500 font-medium mt-1">
+                                                    {quizTimerEnabled
+                                                      ? 'Durasi pengerjaan kuis siswa.'
+                                                      : 'Tanpa batas waktu pengerjaan.'}
+                                                  </p>
+                                                </div>
+
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    if (!quizTimerEnabled) {
+                                                      setQuizTimerEnabled(true);
+                                                      if (!quizTimerMinutes) setQuizTimerMinutes(15);
+                                                    } else {
+                                                      setQuizTimerEnabled(false);
+                                                    }
+                                                  }}
+                                                  className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${quizTimerEnabled
+                                                    ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20'
+                                                    : 'bg-slate-300 ring-1 ring-slate-300'
+                                                    }`}
+                                                  aria-label="Toggle Batas Waktu Kuis"
+                                                >
+                                                  <div
+                                                    className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${quizTimerEnabled ? 'translate-x-5' : 'translate-x-0'
+                                                      }`}
+                                                  />
+                                                </button>
+                                              </div>
+
+                                              {quizTimerEnabled ? (
+                                                <div className="relative animate-in fade-in duration-150">
+                                                  <input
+                                                    type="number"
+                                                    min={0}
+                                                    value={quizTimerMinutes}
+                                                    onChange={(e) => setQuizTimerMinutes(Number(e.target.value))}
+                                                    className="w-full bg-white hover:border-slate-300 focus:border-blue-600 border border-slate-200 rounded-xl pl-4 pr-16 py-2.5 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all shadow-2xs"
+                                                  />
+                                                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500 pointer-events-none">
+                                                    Menit
+                                                  </span>
+                                                </div>
+                                              ) : (
+                                                <div className="h-[46px] bg-white border border-slate-200 rounded-xl px-4 flex items-center justify-between text-xs font-bold text-slate-500 shadow-2xs">
+                                                  <span>Status Batas Waktu:</span>
+                                                  <span className="text-[11px] font-black text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                                                    Tidak Terbatas
+                                                  </span>
+                                                </div>
+                                              )}
+                                            </div>
+
+                                            {/* Tenggat Kuis */}
+                                            <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
+                                              <div className="flex items-start justify-between gap-3">
+                                                <div>
+                                                  <div className="flex items-center gap-2">
+                                                    <Clock size={16} className="text-blue-600" />
+                                                    <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                                                      Tenggat Kuis
+                                                    </span>
+                                                  </div>
+                                                  <p className="text-xs text-slate-500 font-medium mt-1">
+                                                    {quizDueDateEnabled
+                                                      ? 'Tenggat pengerjaan kuis siswa.'
+                                                      : 'Tanpa tenggat kuis.'}
+                                                  </p>
+                                                </div>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setQuizDueDateEnabled(!quizDueDateEnabled);
+                                                  }}
+                                                  className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${quizDueDateEnabled
+                                                    ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20'
+                                                    : 'bg-slate-300 ring-1 ring-slate-300'
+                                                    }`}
+                                                  aria-label="Toggle Tenggat Kuis"
+                                                >
+                                                  <div
+                                                    className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${quizDueDateEnabled ? 'translate-x-5' : 'translate-x-0'
+                                                      }`}
+                                                  />
+                                                </button>
+                                              </div>
+                                              {quizDueDateEnabled ? (
+                                                <div className="animate-in fade-in duration-150">
+                                                  <input
+                                                    type="datetime-local"
+                                                    value={quizDueDate}
+                                                    onChange={(e) => setQuizDueDate(e.target.value)}
+                                                    className="w-full bg-white hover:border-slate-300 focus:border-blue-600 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all shadow-2xs"
+                                                  />
+                                                </div>
+                                              ) : (
+                                                <div className="h-[46px] bg-white border border-slate-200 rounded-xl px-4 flex items-center justify-between text-xs font-bold text-slate-500 shadow-2xs">
+                                                  <span>Status Tenggat:</span>
+                                                  <span className="text-[11px] font-black text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                                                    Tanpa Tenggat
+                                                  </span>
+                                                </div>
+                                              )}
+                                              {quizDueDateEnabled && (
+                                                <div className="animate-in fade-in duration-150 space-y-2">
+                                                  <span className="text-xs font-bold text-slate-500">Jika terlambat:</span>
+                                                  <div className="grid grid-cols-2 gap-2">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setQuizLatePolicy('accept-marked')}
+                                                      className={`px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-extrabold transition-all ${quizLatePolicy === 'accept-marked' ? 'bg-blue-600 text-white shadow-blue-500/25' : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
+                                                    >
+                                                      Terima & tandai Terlambat
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setQuizLatePolicy('reject')}
+                                                      className={`px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-extrabold transition-all ${quizLatePolicy === 'reject' ? 'bg-blue-600 text-white shadow-blue-500/25' : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
+                                                    >
+                                                      Tolak pengumpulan
+                                                    </button>
+                                                  </div>
+                                                  <p className="text-[11px] leading-relaxed text-slate-500 font-medium">
+                                                    {quizLatePolicy === 'reject'
+                                                      ? 'Pengerjaan lewat tenggat ditolak dan attempt tidak tercatat.'
+                                                      : 'Pengerjaan lewat tenggat tetap diterima dan ditandai Terlambat.'}
+                                                  </p>
+                                                </div>
+                                              )}
                                             </div>
 
                                             {/* Baris 2: Header Daftar Pertanyaan Kuis */}
@@ -2531,8 +2871,8 @@ export default function InstructorCoursesPage() {
                                       </div>
                                     </div>
 
-                                    {/* Grid 2 Kolom Parameter Tugas (Maksimal Nilai & Batasi Pengumpulan) */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                                    {/* Grid 3 Kolom Parameter Tugas (Maksimal Nilai & Batasi Pengumpulan) */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                                       {/* Kolom 1: Maksimal Nilai */}
                                       <div className="bg-slate-50/70 p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
                                         <div>
@@ -2642,9 +2982,123 @@ export default function InstructorCoursesPage() {
                                           </div>
                                         )}
                                       </div>
-                                    </div>
 
-                                    {/* Rubrik Penilaian (Full-Width Card - Model Poin Utama & Target Kelas) */}
+                                      {/* Kolom 3: Harus Dinilai Dulu (Gating Tugas) */}
+                                                                        <div className="bg-slate-50/70 p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
+                                                                          <div className="flex items-start justify-between gap-3">
+                                                                            <div>
+                                                                              <div className="flex items-center gap-2">
+                                                                                <Lock size={16} className="text-blue-600" />
+                                                                                <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                                                                                  Harus Dinilai Dulu
+                                                                                </span>
+                                                                              </div>
+                                                                              <p className="text-xs text-slate-500 font-medium mt-1">
+                                                                                Siswa baru bisa membuka materi berikutnya setelah instruktur menilai & menyetujui (ACC) tugas ini.
+                                                                              </p>
+                                                                            </div>
+                                                                            <button
+                                                                              type="button"
+                                                                              onClick={() => setAssignmentRequireGrading(!assignmentRequireGrading)}
+                                                                              className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${assignmentRequireGrading
+                                                                                ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20'
+                                                                                : 'bg-slate-300 ring-1 ring-slate-300'
+                                                                              }`}
+                                                                              aria-label="Toggle Harus Dinilai Dulu"
+                                                                            >
+                                                                              <div
+                                                                                className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${assignmentRequireGrading ? 'translate-x-5' : 'translate-x-0'
+                                                                                }`}
+                                                                              />
+                                                                            </button>
+                                                                          </div>
+                                                                          <div className="h-[46px] bg-white border border-slate-200 rounded-xl px-4 flex items-center justify-between text-xs font-bold text-slate-500 shadow-2xs">
+                                                                            <span>Status Gating:</span>
+                                                                            <span className="text-[11px] font-black text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                                                                              {assignmentRequireGrading ? 'Aktif — Materi Berikutnya Terkunci' : 'Nonaktif'}
+                                                                            </span>
+                                                                          </div>
+                                                                        </div>
+                                    </div>
+                                                                        {/* Batas Waktu (Tenggat Pengumpulan) */}
+                                      <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
+                                        <div className="flex items-start justify-between gap-3">
+                                          <div>
+                                            <div className="flex items-center gap-2">
+                                              <Clock size={16} className="text-blue-600" />
+                                              <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                                                Batas Waktu
+                                              </span>
+                                            </div>
+                                            <p className="text-xs text-slate-500 font-medium mt-1">
+                                              {assignmentDueDateEnabled
+                                                ? 'Tenggat pengumpulan tugas siswa.'
+                                                : 'Tanpa tenggat pengumpulan.'}
+                                            </p>
+                                          </div>
+                                    
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setAssignmentDueDateEnabled(!assignmentDueDateEnabled);
+                                            }}
+                                            className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${assignmentDueDateEnabled
+                                              ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20'
+                                              : 'bg-slate-300 ring-1 ring-slate-300'
+                                              }`}
+                                            aria-label="Toggle Batas Waktu Tugas"
+                                          >
+                                            <div
+                                              className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${assignmentDueDateEnabled ? 'translate-x-5' : 'translate-x-0'
+                                                }`}
+                                            />
+                                          </button>
+                                        </div>
+                                    
+                                        {assignmentDueDateEnabled ? (
+                                          <div className="animate-in fade-in duration-150">
+                                            <input
+                                              type="datetime-local"
+                                              value={assignmentDueDate}
+                                              onChange={(e) => setAssignmentDueDate(e.target.value)}
+                                              className="w-full bg-white hover:border-slate-300 focus:border-blue-600 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all shadow-2xs"
+                                            />
+                                          </div>
+                                        ) : (
+                                          <div className="h-[46px] bg-white border border-slate-200 rounded-xl px-4 flex items-center justify-between text-xs font-bold text-slate-500 shadow-2xs">
+                                            <span>Status Tenggat:</span>
+                                            <span className="text-[11px] font-black text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                                              Tanpa Tenggat
+                                            </span>
+                                          </div>
+                                        )}
+                                        {assignmentDueDateEnabled && (
+                                          <div className="animate-in fade-in duration-150 space-y-2">
+                                            <span className="text-xs font-bold text-slate-500">Jika terlambat:</span>
+                                            <div className="grid grid-cols-2 gap-2">
+                                              <button
+                                                type="button"
+                                                onClick={() => setAssignmentLatePolicy('accept-marked')}
+                                                className={`px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-extrabold transition-all ${assignmentLatePolicy === 'accept-marked' ? 'bg-blue-600 text-white shadow-blue-500/25' : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
+                                              >
+                                                Terima & tandai Terlambat
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => setAssignmentLatePolicy('reject')}
+                                                className={`px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-extrabold transition-all ${assignmentLatePolicy === 'reject' ? 'bg-blue-600 text-white shadow-blue-500/25' : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
+                                              >
+                                                Tolak pengumpulan
+                                              </button>
+                                            </div>
+                                            <p className="text-[11px] leading-relaxed text-slate-500 font-medium">
+                                              {assignmentLatePolicy === 'reject'
+                                                ? 'Pengumpulan lewat tenggat ditolak. Resubmit revisi dari instruktur tetap diizinkan.'
+                                                : 'Pengumpulan lewat tenggat tetap diterima dan ditandai Terlambat.'}
+                                            </p>
+                                          </div>
+                                        )}</div>
+                                                                        {/* Rubrik Penilaian (Full-Width Card - Model Poin Utama & Target Kelas) */}
                                     <div className="bg-slate-50/70 border border-slate-200/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
                                       <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 pb-3">
                                         <div className="flex items-center gap-2.5">
@@ -2713,7 +3167,7 @@ export default function InstructorCoursesPage() {
                                 ) : lessonType === 'quiz' ? (
                                   <div className="space-y-6">
                                     {/* Baris 1: Grid 3 Kolom Parameter Kuis */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                       {/* Kolom 1: Passing Grade (%) */}
                                       <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
                                         <div>
@@ -2742,35 +3196,8 @@ export default function InstructorCoursesPage() {
                                         </div>
                                       </div>
 
-                                      {/* Kolom 2: Batas Waktu (Menit) */}
-                                      <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
-                                        <div>
-                                          <div className="flex items-center gap-2">
-                                            <Clock size={16} className="text-blue-600" />
-                                            <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
-                                              Batas Waktu
-                                            </span>
-                                          </div>
-                                          <p className="text-xs text-slate-500 font-medium mt-1">
-                                            Durasi pengerjaan kuis siswa.
-                                          </p>
-                                        </div>
-                                        <div className="relative">
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            value={quizTimerMinutes}
-                                            onChange={(e) => setQuizTimerMinutes(Number(e.target.value))}
-                                            className="w-full bg-white hover:border-slate-300 focus:border-blue-600 border border-slate-200 rounded-xl pl-4 pr-16 py-2.5 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all shadow-2xs"
-                                          />
-                                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500 pointer-events-none">
-                                            Menit
-                                          </span>
-                                        </div>
-                                      </div>
-
                                       {/* Kolom 3: Batasi Kesempatan Mengulang */}
-                                      <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3 sm:col-span-2 lg:col-span-1">
+                                      <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
                                         <div className="flex items-start justify-between gap-3">
                                           <div className="min-w-0">
                                             <div className="flex items-center gap-2">
@@ -2850,6 +3277,162 @@ export default function InstructorCoursesPage() {
                                           </div>
                                         )}
                                       </div>
+                                      {/* Mengulang Setelah Selesai */}
+                                      <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3 sm:col-span-2">
+                                        <div className="flex items-start justify-between gap-3">
+                                          <div>
+                                            <div className="flex items-center gap-2">
+                                              <RotateCcw size={16} className="text-blue-600 shrink-0" />
+                                              <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">Mengulang Setelah Selesai</span>
+                                            </div>
+                                            <p className="text-xs text-slate-500 font-medium mt-1">{quizAllowRetryAfterComplete ? 'Siswa boleh mencoba lagi setelah lesson selesai.' : 'Tombol Coba Lagi hilang setelah lesson selesai.'}</p>
+                                          </div>
+                                          <button type="button" onClick={() => setQuizAllowRetryAfterComplete(!quizAllowRetryAfterComplete)} className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${quizAllowRetryAfterComplete ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20' : 'bg-slate-300 ring-1 ring-slate-300'}`} aria-label="Toggle Mengulang Setelah Selesai">
+                                            <div className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${quizAllowRetryAfterComplete ? 'translate-x-5' : 'translate-x-0'}`} />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Batas Waktu (Menit) */}
+                                    <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
+                                      <div className="flex items-start justify-between gap-3">
+                                        <div>
+                                          <div className="flex items-center gap-2">
+                                            <Clock size={16} className="text-blue-600" />
+                                            <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                                              Batas Waktu
+                                            </span>
+                                          </div>
+                                          <p className="text-xs text-slate-500 font-medium mt-1">
+                                            {quizTimerEnabled
+                                              ? 'Durasi pengerjaan kuis siswa.'
+                                              : 'Tanpa batas waktu pengerjaan.'}
+                                          </p>
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (!quizTimerEnabled) {
+                                              setQuizTimerEnabled(true);
+                                              if (!quizTimerMinutes) setQuizTimerMinutes(15);
+                                            } else {
+                                              setQuizTimerEnabled(false);
+                                            }
+                                          }}
+                                          className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${quizTimerEnabled
+                                            ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20'
+                                            : 'bg-slate-300 ring-1 ring-slate-300'
+                                            }`}
+                                          aria-label="Toggle Batas Waktu Kuis"
+                                        >
+                                          <div
+                                            className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${quizTimerEnabled ? 'translate-x-5' : 'translate-x-0'
+                                              }`}
+                                          />
+                                        </button>
+                                      </div>
+
+                                      {quizTimerEnabled ? (
+                                        <div className="relative animate-in fade-in duration-150">
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            value={quizTimerMinutes}
+                                            onChange={(e) => setQuizTimerMinutes(Number(e.target.value))}
+                                            className="w-full bg-white hover:border-slate-300 focus:border-blue-600 border border-slate-200 rounded-xl pl-4 pr-16 py-2.5 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all shadow-2xs"
+                                          />
+                                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500 pointer-events-none">
+                                            Menit
+                                          </span>
+                                        </div>
+                                      ) : (
+                                        <div className="h-[46px] bg-white border border-slate-200 rounded-xl px-4 flex items-center justify-between text-xs font-bold text-slate-500 shadow-2xs">
+                                          <span>Status Batas Waktu:</span>
+                                          <span className="text-[11px] font-black text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                                            Tidak Terbatas
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    {/* Tenggat Kuis */}
+                                    <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between space-y-3">
+                                      <div className="flex items-start justify-between gap-3">
+                                        <div>
+                                          <div className="flex items-center gap-2">
+                                            <Clock size={16} className="text-blue-600" />
+                                            <span className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                                              Tenggat Kuis
+                                            </span>
+                                          </div>
+                                          <p className="text-xs text-slate-500 font-medium mt-1">
+                                            {quizDueDateEnabled
+                                              ? 'Tenggat pengerjaan kuis siswa.'
+                                              : 'Tanpa tenggat kuis.'}
+                                          </p>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setQuizDueDateEnabled(!quizDueDateEnabled);
+                                          }}
+                                          className={`w-12 h-7 rounded-full p-0.5 transition-all duration-300 ease-out relative flex-shrink-0 cursor-pointer shadow-inner ${quizDueDateEnabled
+                                            ? 'bg-blue-600 shadow-blue-500/25 ring-2 ring-blue-400/20'
+                                            : 'bg-slate-300 ring-1 ring-slate-300'
+                                            }`}
+                                          aria-label="Toggle Tenggat Kuis"
+                                        >
+                                          <div
+                                            className={`w-6 h-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.18)] transform transition-all duration-300 cubic-bezier(0.34, 1.56, 0.64, 1) ${quizDueDateEnabled ? 'translate-x-5' : 'translate-x-0'
+                                              }`}
+                                          />
+                                        </button>
+                                      </div>
+                                      {quizDueDateEnabled ? (
+                                        <div className="animate-in fade-in duration-150">
+                                          <input
+                                            type="datetime-local"
+                                            value={quizDueDate}
+                                            onChange={(e) => setQuizDueDate(e.target.value)}
+                                            className="w-full bg-white hover:border-slate-300 focus:border-blue-600 border border-slate-200 rounded-xl px-4 py-2.5 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all shadow-2xs"
+                                          />
+                                        </div>
+                                      ) : (
+                                        <div className="h-[46px] bg-white border border-slate-200 rounded-xl px-4 flex items-center justify-between text-xs font-bold text-slate-500 shadow-2xs">
+                                          <span>Status Tenggat:</span>
+                                          <span className="text-[11px] font-black text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md uppercase tracking-wider">
+                                            Tanpa Tenggat
+                                          </span>
+                                        </div>
+                                      )}
+                                      {quizDueDateEnabled && (
+                                        <div className="animate-in fade-in duration-150 space-y-2">
+                                          <span className="text-xs font-bold text-slate-500">Jika terlambat:</span>
+                                          <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                              type="button"
+                                              onClick={() => setQuizLatePolicy('accept-marked')}
+                                              className={`px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-extrabold transition-all ${quizLatePolicy === 'accept-marked' ? 'bg-blue-600 text-white shadow-blue-500/25' : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
+                                            >
+                                              Terima & tandai Terlambat
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setQuizLatePolicy('reject')}
+                                              className={`px-3 py-2.5 rounded-xl text-xs sm:text-[13px] font-extrabold transition-all ${quizLatePolicy === 'reject' ? 'bg-blue-600 text-white shadow-blue-500/25' : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
+                                            >
+                                              Tolak pengumpulan
+                                            </button>
+                                          </div>
+                                          <p className="text-[11px] leading-relaxed text-slate-500 font-medium">
+                                            {quizLatePolicy === 'reject'
+                                              ? 'Pengerjaan lewat tenggat ditolak dan attempt tidak tercatat.'
+                                              : 'Pengerjaan lewat tenggat tetap diterima dan ditandai Terlambat.'}
+                                          </p>
+                                        </div>
+                                      )}
                                     </div>
 
                                     {/* Baris 2: Header Daftar Pertanyaan Kuis */}
@@ -3462,13 +4045,14 @@ export default function InstructorCoursesPage() {
                 {/* Kategori Bidang */}
                 <div className="space-y-2">
                   <label className="block text-sm font-black text-slate-800 uppercase tracking-wide">
-                    Kategori Bidang Keahlian <span className="text-rose-600">*</span>
+                    Kategori Bidang Keahlian
                   </label>
                   <select
                     value={categoryId}
                     onChange={(e) => setCategoryId(e.target.value)}
                     className="w-full bg-slate-50 hover:bg-white border border-slate-300 rounded-2xl px-5 py-4 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 focus:border-blue-600 transition-all cursor-pointer shadow-2xs"
                   >
+                    <option value="">— Tanpa Kategori —</option>
                     {categories.map((cat) => (
                       <option key={cat.id} value={cat.id}>{cat.name}</option>
                     ))}
@@ -3630,7 +4214,7 @@ export default function InstructorCoursesPage() {
                         : 'border-slate-300'
                         }`}
                     >
-                      <img src={url} alt={`Cover ${idx + 1}`} className="w-full h-36 object-cover" />
+                      <img src={resolveFileUrl(url)} alt={`Cover ${idx + 1}`} className="w-full h-36 object-cover" />
 
                       {idx === 0 ? (
                         <div className="absolute top-2 left-2 bg-emerald-600 text-white text-xs font-black px-2.5 py-1 rounded-full shadow-sm inline-flex items-center gap-1">
@@ -3662,68 +4246,6 @@ export default function InstructorCoursesPage() {
                 ⚡ Foto pertama (dengan badge hijau) otomatis dijadikan gambar cover kartu kelas di katalog siswa.
               </span>
 
-              {/* SUBSECTION: Video Trailer Kelas (YouTube) */}
-              <div className="pt-6 border-t border-slate-200/80 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <label className="block text-sm font-black text-slate-800 uppercase tracking-wide flex items-center gap-2">
-                      <svg className="w-5 h-5 text-rose-600 shrink-0" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-                      </svg>
-                      <span>Link Video Trailer Kelas</span>
-                    </label>
-                    <p className="text-sm text-slate-600 font-medium mt-1">
-                      Tempel URL video YouTube (Trailer atau Preview materi) agar calon siswa dapat menonton preview sebelum mendaftar.
-                    </p>
-                  </div>
-                  <span className="text-sm font-black text-slate-600 bg-slate-100 border border-slate-200 px-3.5 py-1.5 rounded-full self-start sm:self-auto">
-                    Opsional
-                  </span>
-                </div>
-
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={trailerYoutubeId}
-                    onChange={(e) => setTrailerYoutubeId(e.target.value)}
-                    placeholder="Contoh: https://www.youtube.com/watch?v=dQw4w9WgXcQ atau ID Video"
-                    className="w-full bg-slate-50 hover:bg-white border border-slate-300 rounded-2xl px-5 py-4 text-slate-900 text-sm sm:text-base font-bold focus:outline-none focus:ring-4 focus:ring-blue-500/15 focus:border-blue-600 transition-all shadow-2xs pr-24"
-                  />
-                  {trailerYoutubeId && (
-                    <button
-                      type="button"
-                      onClick={() => setTrailerYoutubeId('')}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-black text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-3.5 py-2 rounded-xl transition-all cursor-pointer"
-                    >
-                      Hapus
-                    </button>
-                  )}
-                </div>
-
-                {/* Live Preview Embed Player */}
-                {trailerYoutubeId.trim() && extractYoutubeId(trailerYoutubeId) && (
-                  <div className="bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-800 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-black text-emerald-400 flex items-center gap-1.5 uppercase tracking-wide">
-                        <Check size={16} strokeWidth={3} />
-                        <span>Pratinjau Video Trailer Aktif</span>
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-slate-300">
-                        ID YouTube: {extractYoutubeId(trailerYoutubeId)}
-                      </span>
-                    </div>
-                    <div className="relative aspect-video w-full max-w-lg rounded-xl overflow-hidden shadow-2xl bg-black border border-slate-700">
-                      <iframe
-                        src={`https://www.youtube.com/embed/${extractYoutubeId(trailerYoutubeId)}`}
-                        title="Trailer Preview"
-                        className="w-full h-full"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
             </div>
 
             {/* SECTION 5: Status Publikasi Kelas */}

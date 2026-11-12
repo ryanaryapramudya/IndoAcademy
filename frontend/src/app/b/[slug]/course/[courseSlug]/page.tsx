@@ -16,7 +16,6 @@ import {
   Clock,
   Sparkles,
   Check,
-  Play,
   Award,
 } from 'lucide-react';
 
@@ -45,7 +44,6 @@ interface CourseDetail {
   estimatedDuration: number;
   prerequisites: string[] | null;
   learningObjectives: string[] | null;
-  trailerYoutubeId?: string | null;
   sections: Section[];
 }
 
@@ -261,29 +259,6 @@ export default function CourseDetailPage() {
 
         {/* Right: Enrollment Widget & Trailer */}
         <div className="space-y-6">
-          {course.trailerYoutubeId && (
-            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-slate-200 flex items-center gap-2 uppercase tracking-wide">
-                  <Play size={14} className="text-rose-500 fill-rose-500" />
-                  <span>Trailer & Cuplikan Kelas</span>
-                </span>
-                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 bg-rose-500/10 text-rose-400 border border-rose-500/20 rounded-md">
-                  Preview
-                </span>
-              </div>
-              <div className="relative aspect-video w-full rounded-xl overflow-hidden shadow-lg bg-black border border-slate-700/80">
-                <iframe
-                  src={`https://www.youtube.com/embed/${course.trailerYoutubeId}`}
-                  title="Trailer Kelas"
-                  className="w-full h-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              </div>
-            </div>
-          )}
-
           <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
             <div>
               <span className="text-emerald-400 text-xs font-extrabold uppercase tracking-wider block">Akses Pembelajaran</span>

@@ -60,6 +60,37 @@ export class AssignmentController {
     return this.assignmentService.findAllByCourse(courseId, req.user.tenantId, req.user.role, req.user.id);
   }
 
+  // Peta status submission siswa sendiri (gating tugas di player) —
+  // service menegakkan enrollment, jadi cukup AuthGuard.
+  @UseGuards(AuthGuard('jwt'))
+  @Get('course/:courseId/my-submissions')
+  async findMySubmissionStatuses(@Request() req, @Param('courseId') courseId: string) {
+    return this.assignmentService.findMySubmissionStatuses(req.user.id, courseId);
+  }
+
+  // --- TAB TUGAS KELOLA KELAS ---
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('super_admin', 'tenant_admin', 'instructor')
+  @Get('course/:courseId/overview')
+  async getCourseOverview(@Request() req, @Param('courseId') courseId: string) {
+    return this.assignmentService.getCourseAssignmentsOverview(courseId, {
+      id: req.user.id,
+      role: req.user.role,
+      tenantId: req.user.tenantId,
+    });
+  }
+
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('super_admin', 'tenant_admin', 'instructor')
+  @Get(':id/submissions')
+  async getAssignmentSubmissions(@Request() req, @Param('id') id: string) {
+    return this.assignmentService.getAssignmentSubmissions(id, {
+      id: req.user.id,
+      role: req.user.role,
+      tenantId: req.user.tenantId,
+    });
+  }
+
   // --- LEARNER SUBMISSIONS ---
   @UseGuards(AuthGuard('jwt'))
   @Post('submit')

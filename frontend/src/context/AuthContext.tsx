@@ -47,7 +47,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('user', JSON.stringify(response.data));
     } catch (err) {
       console.error('Sesi kedaluwarsa atau tidak valid:', err);
-      logout();
+      // Jangan panggil logout() di sini — itu redirect ke /login.
+      // Cukup bersihkan token secara silent, user jadi guest.
+      localStorage.removeItem('accessToken');
+      localStorage.removeItem('refreshToken');
+      localStorage.removeItem('user');
+      setUser(null);
     } finally {
       setLoading(false);
     }

@@ -6,6 +6,7 @@ import api from '@/lib/api';
 import Link from 'next/link';
 import { formatCourseLevel } from '@/lib/formatLevel';
 import CategoryManager from '@/components/CategoryManager';
+import { useAuth } from '@/context/AuthContext';
 import { 
   BookOpen, 
   ExternalLink, 
@@ -39,6 +40,7 @@ interface CourseItem {
 }
 
 export default function AdminCoursesPage() {
+  const { user } = useAuth();
   const [courses, setCourses] = useState<CourseItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -113,8 +115,8 @@ export default function AdminCoursesPage() {
           </span>
         </div>
 
-        {/* Kelola Kategori Kelas */}
-        <CategoryManager />
+        {/* Kelola Kategori Bidang Keahlian (master global — super_admin) */}
+        {user?.role === 'super_admin' && <CategoryManager />}
 
         {/* Courses Grid */}
         {loading ? (

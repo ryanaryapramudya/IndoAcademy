@@ -60,6 +60,7 @@ export default function PublicCourseCarousel() {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
   const [joiningId, setJoiningId] = useState<string | null>(null);
+  const [courseStatus, setCourseStatus] = useState<Record<string, { enrolled: boolean; progressPercent: number; certificateToken: string | null }>>({});
 
   // Status enrollment — agar tombol jadi "Lanjut Belajar" bila sudah ikut
   useEffect(() => {
@@ -69,6 +70,15 @@ export default function PublicCourseCarousel() {
       .then((res) => setEnrolledIds(new Set((res.data?.courses || []).map((c: any) => c.id))))
       .catch(() => {});
   }, [isAuthenticated, authLoading]);
+
+  // Status progress + sertifikat
+  useEffect(() => {
+    if (!isAuthenticated || authLoading || courses.length === 0) return;
+    api
+      .post('/courses/my-status', { courseIds: courses.map((c: any) => c.id) })
+      .then((res) => setCourseStatus(res.data || {}))
+      .catch(() => {});
+  }, [isAuthenticated, authLoading, courses]);
 
   const handleJoin = async (courseId: string) => {
     if (!isAuthenticated) {
@@ -199,13 +209,15 @@ export default function PublicCourseCarousel() {
 .pcc-meta svg{width:14px;height:14px;color:#94A3B8}
 .pcc-btns{display:flex;gap:10px;margin-top:auto}
 .pcc-btns button{flex:1;padding:12px 8px;border:none;border-radius:13px;font-size:13.5px;font-weight:800;cursor:pointer;transition:all .2s;white-space:nowrap;font-family:inherit}
-.pcc-join{background:#2563EB;color:#fff;box-shadow:0 8px 18px rgba(37,99,235,.28)}
+.pcc-join{background:#2563EB;color:#fff;box-shadow:0 8px 18px rgba(37,99,235,.28);padding:12px 8px;border:none;border-radius:13px;font-size:15px;font-weight:800;cursor:pointer;transition:all .2s;white-space:nowrap;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:auto}
 .pcc-join:hover{background:#1D4ED8}
 .pcc-join:disabled{opacity:.6;cursor:default}
 .pcc-detail{background:#EFF4FF;color:#2563EB}
 .pcc-detail:hover{background:#DBEAFE}
 .pcc-continue{width:100%;margin-top:auto;padding:12px 8px;border:none;border-radius:13px;font-size:13.5px;font-weight:800;cursor:pointer;background:#16A34A;color:#fff;box-shadow:0 8px 18px rgba(22,163,74,.3);display:flex;align-items:center;justify-content:center;gap:8px;transition:background .2s;font-family:inherit}
 .pcc-continue:hover{background:#15803D}
+.pcc-cert{width:100%;margin-top:auto;padding:12px 8px;border:none;border-radius:13px;font-size:13.5px;font-weight:800;cursor:pointer;background:linear-gradient(135deg,#F59E0B,#F97316);color:#fff;box-shadow:0 8px 18px rgba(245,158,11,.35);display:flex;align-items:center;justify-content:center;gap:8px;transition:all .2s;font-family:inherit;text-decoration:none}
+.pcc-cert:hover{filter:brightness(1.05)}
 .pcc-body{padding:20px 22px 22px;display:flex;flex-direction:column;flex:1}
 .pcc-card{display:flex;flex-direction:column}
 .pcc-dot{width:4px;height:4px;border-radius:50%;background:#CBD5E1;flex-shrink:0}
@@ -272,7 +284,7 @@ export default function PublicCourseCarousel() {
               const joining = joiningId === c.id;
               const students = c._count?.courseEnrollments ?? 0;
               return (
-                <article key={c.id} className="pcc-card" onClick={() => router.push(`/kelas/${c.id}`)}>
+                <article key={c.id} className="pcc-card" onClick={() => router.push(`/kelas/${c.slug || c.id}`)}>
                   <div className="pcc-thumb" style={img ? undefined : { background: gradientFor(c.id) }}>
                     {img && (
                       <img
@@ -317,39 +329,37 @@ export default function PublicCourseCarousel() {
                         {students} siswa
                       </span>
                     </div>
-                    {enrolled ? (
+                    {enrolled && courseStatus[c.id]?.certificateToken ? (
+                      <a
+                        href={`/wallet/${courseStatus[c.id].certificateToken}`}
+                        className="pcc-cert"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="6" /><path d="M15.5 13 17 22l-5-3-5 3 1.5-9" /></svg>
+                        Lihat Sertifikat
+                      </a>
+                    ) : enrolled ? (
                       <button
                         className="pcc-continue"
                         onClick={(e) => {
                           e.stopPropagation();
-                          router.push(`/kelas/${c.id}`);
+                          router.push(`/kelas/${c.slug || c.id}`);
                         }}
                       >
                         Lanjut Belajar
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                       </button>
                     ) : (
-                      <div className="pcc-btns">
-                        <button
-                          className="pcc-join"
-                          disabled={joining}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleJoin(c.id);
-                          }}
-                        >
-                          {joining ? 'Memproses...' : 'Ikuti Kelas'}
-                        </button>
-                        <button
-                          className="pcc-detail"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            router.push(`/kelas/${c.id}`);
-                          }}
-                        >
-                          Lihat Detail
-                        </button>
-                      </div>
+                      <button
+                        className="pcc-join"
+                        disabled={joining}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleJoin(c.id);
+                        }}
+                      >
+                        {joining ? 'Memproses...' : 'Ikuti Kelas'}
+                      </button>
                     )}
                   </div>
                 </article>

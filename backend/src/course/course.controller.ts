@@ -32,54 +32,51 @@ export class CourseController {
 
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Get('categories')
-  async getCategories(@Request() req, @Query('tenantId') tenantId?: string) {
-    // tenantId query hanya dihormati untuk super_admin (lihat service).
-    return this.courseService.getCategories(req.user.tenantId, req.user.role, tenantId);
+  async getCategories() {
+    // Kategori MASTER GLOBAL — daftar yang sama untuk semua role login.
+    return this.courseService.getCategories();
   }
 
-  // ---------- Manajemen kategori (Opsi B: per-tenant, tenant_admin) ----------
+  // ---------- Manajemen kategori (MASTER GLOBAL, super_admin) ----------
 
   @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('super_admin', 'tenant_admin')
+  @Roles('super_admin')
   @Post('categories')
   async createCategory(@Request() req, @Body() dto: CreateCategoryDto) {
-    const category = await this.courseService.createCategory(req.user, dto);
+    const category = await this.courseService.createCategory(dto);
     await this.audit.log(req.user, 'category.create', {
       entityType: 'category',
       entityId: category.id,
-      tenantId: category.tenantId ?? undefined,
       metadata: { name: category.name },
     });
     return category;
   }
 
   @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('super_admin', 'tenant_admin')
+  @Roles('super_admin')
   @Put('categories/:id')
   async renameCategory(
     @Request() req,
     @Param('id') id: string,
     @Body() dto: RenameCategoryDto,
   ) {
-    const category = await this.courseService.renameCategory(req.user, id, dto.name);
+    const category = await this.courseService.renameCategory(id, dto.name);
     await this.audit.log(req.user, 'category.rename', {
       entityType: 'category',
       entityId: category.id,
-      tenantId: category.tenantId ?? undefined,
       metadata: { name: category.name },
     });
     return category;
   }
 
   @UseGuards(AuthGuard('jwt'), RolesGuard)
-  @Roles('super_admin', 'tenant_admin')
+  @Roles('super_admin')
   @Delete('categories/:id')
   async deleteCategory(@Request() req, @Param('id') id: string) {
-    const category = await this.courseService.deleteCategory(req.user, id);
+    const category = await this.courseService.deleteCategory(id);
     await this.audit.log(req.user, 'category.delete', {
       entityType: 'category',
       entityId: category.id,
-      tenantId: category.tenantId ?? undefined,
       metadata: { name: category.name },
     });
     return { success: true };
@@ -89,6 +86,13 @@ export class CourseController {
   @Get('student/dashboard')
   async getLearnerDashboard(@Request() req) {
     return this.courseService.getLearnerDashboard(req.user.id, req.user.tenantId);
+  }
+
+  // --- STATUS PROGRESS + SERTIFIKAT BATCH (untuk katalog/landing, biar konsisten) ---
+  @UseGuards(AuthGuard('jwt'))
+  @Post('my-status')
+  async getMyCoursesStatus(@Request() req, @Body() body: { courseIds: string[] }) {
+    return this.courseService.getMyCoursesStatus(req.user.id, body.courseIds || []);
   }
 
   @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -174,5 +178,45 @@ export class CourseController {
   @Get('public/categories')
   async getPublicCategories() {
     return this.courseService.getPublicCategories();
+  }
+
+  // --- DETAIL KURSUS PUBLIK BY SLUG (tanpa auth, untuk SEO) ---
+  @Get('public/:courseSlug')
+  async getPublicCourseBySlug(@Param('courseSlug') courseSlug: string) {
+    return this.courseService.getPublicCourseBySlug(courseSlug);
+  }
+
+  // --- TAB SISWA KELOLA KELAS ---
+  // NOTE: ditaruh di akhir agar tidak men-shadow route public/:courseSlug.
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('super_admin', 'tenant_admin', 'instructor')
+  @Get(':id/students')
+  async getCourseStudents(
+    @Request() req,
+    @Param('id') id: string,
+    @Query('q') q?: string,
+    @Query('status') status?: string,
+    @Query('sort') sort?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.courseService.getCourseStudents(id, req.user, {
+      q,
+      status,
+      sort,
+      page: page ? parseInt(page, 10) : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+    });
+  }
+
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('super_admin', 'tenant_admin', 'instructor')
+  @Get(':id/students/:userId/progress')
+  async getStudentProgress(
+    @Request() req,
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.courseService.getStudentProgress(id, userId, req.user);
   }
 }

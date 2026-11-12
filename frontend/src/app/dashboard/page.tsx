@@ -73,6 +73,18 @@ export default function LearnerDashboard() {
   const [trailer, setTrailer] = useState<{ title: string; yt: string } | null>(null);
   const [visibleCount, setVisibleCount] = useState(6);
   const PAGE_SIZE = 6;
+  // Sliding indicator untuk tab filter
+  const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+  const [slider, setSlider] = React.useState({ left: 0, width: 0 });
+  const moveSlider = React.useCallback(() => {
+    const el = tabRefs.current[activeTab];
+    if (el) setSlider({ left: el.offsetLeft, width: el.offsetWidth });
+  }, [activeTab]);
+  React.useEffect(() => {
+    moveSlider();
+    window.addEventListener('resize', moveSlider);
+    return () => window.removeEventListener('resize', moveSlider);
+  }, [moveSlider, data]);
 
   const fetchDashboard = async () => {
     try {
@@ -191,7 +203,7 @@ export default function LearnerDashboard() {
     <DashboardLayout>
       <div className="space-y-8 pb-16">
         {/* 1. PAGE HEADER */}
-        <div>
+        <div className="animate-[statIn_.55s_cubic-bezier(.21,.9,.35,1)_both]">
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Dashboard</h2>
           <p className="text-slate-700 text-sm sm:text-base font-semibold mt-1">
             Pantau kemajuan belajar dan aktivitas kursus Anda
@@ -220,35 +232,46 @@ export default function LearnerDashboard() {
         {/* 3. SECTION: KURSUS SAYA (WITH TAB FILTERS) */}
         <div className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
+            <div className="animate-[statIn_.55s_cubic-bezier(.21,.9,.35,1)_both]" style={{ animationDelay: '.4s' }}>
               <h3 className="text-2xl sm:text-[28px] font-black text-slate-900 tracking-tight">
                 Kursus Sedang Dipelajari
               </h3>
               <p className="text-xs sm:text-sm font-semibold text-slate-600 mt-0.5">Kurikulum kelas yang sedang Anda tempuh</p>
             </div>
 
-            {/* Filter Tabs (Responsive Segmented Pills) */}
-            <div className="flex items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/70 overflow-x-auto max-w-full">
+            {/* Filter Tabs — sliding indicator */}
+            <div className="relative inline-flex bg-[#eef1f6] border border-slate-200/70 rounded-full p-1.5 max-w-full overflow-x-auto animate-[statIn_.55s_cubic-bezier(.21,.9,.35,1)_both] shrink-0" style={{ animationDelay: '.5s' }}>
+              <div
+                className="absolute top-1.5 bottom-1.5 bg-[#0f172a] rounded-full shadow-[0_6px_16px_rgba(15,23,42,0.3)] transition-all duration-300 pointer-events-none"
+                style={{
+                  left: slider.left,
+                  width: slider.width,
+                  transitionTimingFunction: 'cubic-bezier(.21,.9,.35,1)',
+                }}
+              />
               <button
+                ref={(el) => { tabRefs.current['all'] = el; }}
                 onClick={() => { setActiveTab('all'); setVisibleCount(6); }}
-                className={`whitespace-nowrap px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
-                  activeTab === 'all' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-700 hover:text-slate-950'
+                className={`relative z-10 whitespace-nowrap px-6 py-[11px] rounded-full text-[14.5px] font-extrabold transition-colors duration-300 cursor-pointer ${
+                  activeTab === 'all' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Semua ({courses.length})
               </button>
               <button
+                ref={(el) => { tabRefs.current['in_progress'] = el; }}
                 onClick={() => { setActiveTab('in_progress'); setVisibleCount(6); }}
-                className={`whitespace-nowrap px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
-                  activeTab === 'in_progress' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-700 hover:text-slate-950'
+                className={`relative z-10 whitespace-nowrap px-6 py-[11px] rounded-full text-[14.5px] font-extrabold transition-colors duration-300 cursor-pointer ${
+                  activeTab === 'in_progress' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Berjalan ({courses.filter((c) => c.progressPercent < 100).length})
               </button>
               <button
+                ref={(el) => { tabRefs.current['completed'] = el; }}
                 onClick={() => { setActiveTab('completed'); setVisibleCount(6); }}
-                className={`whitespace-nowrap px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer ${
-                  activeTab === 'completed' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-700 hover:text-slate-950'
+                className={`relative z-10 whitespace-nowrap px-6 py-[11px] rounded-full text-[14.5px] font-extrabold transition-colors duration-300 cursor-pointer ${
+                  activeTab === 'completed' ? 'text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Selesai ({courses.filter((c) => c.progressPercent >= 100).length})
@@ -257,16 +280,21 @@ export default function LearnerDashboard() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6">
-            {filteredCourses.slice(0, visibleCount).map((course) => (
-              <DashboardCourseCard
+            {filteredCourses.slice(0, visibleCount).map((course, i) => (
+              <div
                 key={course.id}
-                course={course}
-                onClaimed={fetchDashboard}
-                onTrailer={(c) => {
-                  if (c.previewYoutubeId)
-                    setTrailer({ title: c.title, yt: c.previewYoutubeId });
-                }}
-              />
+                className="animate-[statIn_.55s_cubic-bezier(.21,.9,.35,1)_both]"
+                style={{ animationDelay: `${0.6 + i * 0.08}s` }}
+              >
+                <DashboardCourseCard
+                  course={course}
+                  onClaimed={fetchDashboard}
+                  onTrailer={(c) => {
+                    if (c.previewYoutubeId)
+                      setTrailer({ title: c.title, yt: c.previewYoutubeId });
+                  }}
+                />
+              </div>
             ))}
           </div>
 

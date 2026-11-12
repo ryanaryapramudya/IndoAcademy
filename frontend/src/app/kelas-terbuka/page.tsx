@@ -36,6 +36,7 @@ export default function JelajahPage() {
   const [categories, setCategories] = useState<Category[]>([]);
 
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
+  const [courseStatus, setCourseStatus] = useState<Record<string, { enrolled: boolean; progressPercent: number; certificateToken: string | null }>>({});
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [trailer, setTrailer] = useState<{ title: string; yt: string } | null>(null);
@@ -111,6 +112,16 @@ export default function JelajahPage() {
       )
       .catch(() => {});
   }, [isAuthenticated, authLoading]);
+
+  // Status progress + sertifikat per course (untuk tombol "Lihat Sertifikat")
+  useEffect(() => {
+    if (!isAuthenticated || authLoading || courses.length === 0) return;
+    const ids = courses.map((c) => c.id);
+    api
+      .post('/courses/my-status', { courseIds: ids })
+      .then((res) => setCourseStatus(res.data || {}))
+      .catch(() => {});
+  }, [isAuthenticated, authLoading, courses]);
 
   // Tutup dropdown saat klik di luar; ESC menutup dropdown & modal video
   useEffect(() => {
@@ -321,9 +332,10 @@ export default function JelajahPage() {
             <CatalogCourseCard
               key={course.id}
               course={course}
-              enrolled={enrolledIds.has(course.id)}
+              enrolled={enrolledIds.has(course.id) || !!courseStatus[course.id]?.enrolled}
               joining={joiningId === course.id}
               onJoin={handleJoin}
+              certificateToken={courseStatus[course.id]?.certificateToken || null}
               onTrailer={(c) => {
                 if (c.previewYoutubeId)
                   setTrailer({ title: c.title, yt: c.previewYoutubeId });

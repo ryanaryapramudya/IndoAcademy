@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from 'react';
 import api from '@/lib/api';
-import { useAuth } from '@/context/AuthContext';
 import {
   Plus, Pencil, Trash2, X, Check, Loader2, Tags, AlertCircle,
 } from 'lucide-react';
@@ -11,26 +10,14 @@ interface Category {
   id: string;
   name: string;
   slug: string;
-  tenantId: string;
   _count?: { courses: number };
 }
 
-interface TenantOpt {
-  id: string;
-  name: string;
-}
-
 /**
- * Kelola kategori kelas per-tenant (Opsi B).
- * tenant_admin: kelola kategori tenant sendiri.
- * super_admin: pilih tenant dulu lewat dropdown.
+ * Kelola Kategori Bidang Keahlian — MASTER GLOBAL.
+ * Satu daftar kategori untuk seluruh platform, dikelola super_admin saja.
  */
 export default function CategoryManager() {
-  const { user } = useAuth();
-  const isSuper = user?.role === 'super_admin';
-
-  const [tenants, setTenants] = useState<TenantOpt[]>([]);
-  const [tenantId, setTenantId] = useState('');
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -39,24 +26,11 @@ export default function CategoryManager() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
 
-  // super_admin: muat daftar tenant untuk picker
-  useEffect(() => {
-    if (!isSuper) return;
-    api.get('/auth/tenants/all')
-      .then((res) => {
-        const list: TenantOpt[] = res.data || [];
-        setTenants(list);
-        if (list.length > 0) setTenantId(list[0].id);
-      })
-      .catch(() => setTenants([]));
-  }, [isSuper]);
-
-  const load = async (tid: string) => {
+  const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const params = isSuper ? { tenantId: tid } : {};
-      const { data } = await api.get('/courses/categories', { params });
+      const { data } = await api.get('/courses/categories');
       setCategories(Array.isArray(data) ? data : []);
     } catch (e: any) {
       setError(e?.response?.data?.message || 'Gagal memuat kategori.');
@@ -66,10 +40,8 @@ export default function CategoryManager() {
   };
 
   useEffect(() => {
-    if (isSuper && !tenantId) return;
-    load(isSuper ? tenantId : '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, isSuper]);
+    load();
+  }, []);
 
   const errMsg = (e: any, fallback: string) => e?.response?.data?.message || fallback;
 
@@ -77,15 +49,9 @@ export default function CategoryManager() {
     ev.preventDefault();
     const name = newName.trim();
     if (!name || busy) return;
-    if (isSuper && !tenantId) {
-      alert('Pilih tenant terlebih dahulu.');
-      return;
-    }
     setBusy(true);
     try {
-      const body: Record<string, string> = { name };
-      if (isSuper) body.tenantId = tenantId;
-      const { data } = await api.post('/courses/categories', body);
+      const { data } = await api.post('/courses/categories', { name });
       setCategories((prev) => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)));
       setNewName('');
     } catch (e: any) {
@@ -130,6 +96,7 @@ export default function CategoryManager() {
       alert(errMsg(e, 'Gagal menghapus kategori.'));
     }
   };
+
   return (
     <div className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-sm space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -139,26 +106,13 @@ export default function CategoryManager() {
           </div>
           <div>
             <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-              Kategori Kelas
+              Kategori Bidang Keahlian
             </h2>
             <p className="text-slate-500 text-xs font-medium mt-0.5">
-              {isSuper
-                ? 'Kelola kategori per institusi — pilih tenant terlebih dahulu.'
-                : 'Kategori dipakai saat membuat kelas dan sebagai filter katalog.'}
+              Dikelola terpusat untuk seluruh platform — dipakai saat membuat kelas dan sebagai filter katalog.
             </p>
           </div>
         </div>
-        {isSuper && (
-          <select
-            value={tenantId}
-            onChange={(e) => setTenantId(e.target.value)}
-            className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-bold text-slate-700 focus:outline-indigo-500 cursor-pointer"
-          >
-            {tenants.map((t) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
-        )}
       </div>
 
       {error && (
@@ -271,6 +225,7 @@ export default function CategoryManager() {
             );
           })}
         </div>
+
       )}
     </div>
   );

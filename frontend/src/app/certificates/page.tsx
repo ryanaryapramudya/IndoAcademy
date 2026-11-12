@@ -14,8 +14,6 @@ import {
   ExternalLink,
   X,
   GraduationCap,
-  ChevronLeft,
-  ChevronRight,
   Link2,
   Loader2,
 } from 'lucide-react';
@@ -37,28 +35,14 @@ interface CertificateItem {
   };
 }
 
-const PER_PAGE = 6;
-
-function pageNums(cur: number, total: number): (number | '...')[] {
-  const out: (number | '...')[] = [];
-  if (total <= 7) {
-    for (let i = 1; i <= total; i++) out.push(i);
-    return out;
-  }
-  out.push(1);
-  if (cur > 3) out.push('...');
-  for (let i = Math.max(2, cur - 1); i <= Math.min(total - 1, cur + 1); i++) out.push(i);
-  if (cur < total - 2) out.push('...');
-  out.push(total);
-  return out;
-}
+const PAGE_SIZE = 4;
 
 export default function CertificatesPage() {
   const [certificates, setCertificates] = useState<CertificateItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCert, setSelectedCert] = useState<CertificateItem | null>(null);
-  const [page, setPage] = useState(1);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [shareOpenId, setShareOpenId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; ok?: boolean } | null>(null);
@@ -110,19 +94,7 @@ export default function CertificatesPage() {
     );
   }, [certificates, searchQuery]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredCerts.length / PER_PAGE));
-  const safePage = Math.min(page, totalPages);
-  const pageCerts = filteredCerts.slice((safePage - 1) * PER_PAGE, safePage * PER_PAGE);
-
-  const doReset = () => {
-    setSearchQuery('');
-    setPage(1);
-  };
-
-  const goPage = (n: number) => {
-    setPage(Math.min(Math.max(1, n), totalPages));
-    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const visibleCerts = filteredCerts.slice(0, visibleCount);
   const handleDownload = async (cert: CertificateItem) => {
     if (downloadingId) return;
     setDownloadingId(cert.id);
@@ -187,55 +159,12 @@ export default function CertificatesPage() {
     setShareOpenId(null);
   };
 
-  const pageBtn =
-    'w-11 h-11 rounded-full text-[18px] font-bold transition-all cursor-pointer inline-flex items-center justify-center';
-  const pageBtnIdle = 'bg-white border border-slate-200 text-slate-600 hover:border-blue-400';
-  const pageBtnActive = 'bg-blue-600 text-white border-blue-600';
-
-  const renderPagination = (isMobile: boolean) => (
-    <div className={`items-center gap-2 pt-2 ${isMobile ? 'flex sm:hidden' : 'hidden sm:flex'}`}>
-      <button
-        onClick={() => goPage(safePage - 1)}
-        disabled={safePage === 1}
-        title="Sebelumnya"
-        className={`${pageBtn} ${pageBtnIdle} disabled:opacity-35 disabled:cursor-default`}
-      >
-        <ChevronLeft size={20} />
-      </button>
-      {isMobile ? (
-        <span className="text-[16px] font-extrabold text-slate-700 px-3 whitespace-nowrap">
-          {safePage} / {totalPages}
-        </span>
-      ) : (
-        pageNums(safePage, totalPages).map((n, i) =>
-          n === '...' ? (
-            <span key={`d${i}`} className="text-slate-400 font-extrabold px-1">...</span>
-          ) : (
-            <button
-              key={n}
-              onClick={() => goPage(n)}
-              className={`${pageBtn} ${safePage === n ? pageBtnActive : pageBtnIdle}`}
-            >
-              {n}
-            </button>
-          )
-        )
-      )}
-      <button
-        onClick={() => goPage(safePage + 1)}
-        disabled={safePage === totalPages}
-        title="Berikutnya"
-        className={`${pageBtn} ${pageBtnIdle} disabled:opacity-35 disabled:cursor-default`}
-      >
-        <ChevronRight size={20} />
-      </button>
-    </div>
-  );
   return (
     <DashboardLayout>
+      <style>{`@keyframes certIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }`}</style>
       <div className="space-y-6 pb-16">
         {/* Page Header */}
-        <div>
+        <div className="animate-[certIn_.5s_cubic-bezier(.21,.9,.35,1)_both]">
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
             Sertifikat Kelulusan
           </h2>
@@ -244,27 +173,16 @@ export default function CertificatesPage() {
           </p>
         </div>
 
-        {/* Search row — ala halaman Kelas Saya */}
-        <div className="flex gap-2.5">
+        {/* Search — live search ala halaman Kelas Saya */}
+        <div className="relative flex-1 animate-[certIn_.5s_cubic-bezier(.21,.9,.35,1)_both]" style={{ animationDelay: '.1s' }}>
+          <svg className="absolute left-5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-slate-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
           <input
             type="text"
             placeholder="Cari nomor atau kelas..."
             value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
-            className="flex-1 bg-[#eef1f6] border border-transparent rounded-full px-5 py-3 text-[18px] font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-500 transition-all"
+            onChange={(e) => { setSearchQuery(e.target.value); setVisibleCount(PAGE_SIZE); }}
+            className="w-full bg-[#eef1f6] border border-transparent rounded-full pl-[46px] pr-5 py-3 text-[18px] font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-500 transition-all"
           />
-          <button
-            onClick={() => setPage(1)}
-            className="px-6 py-3 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-[18px] font-bold transition-all cursor-pointer"
-          >
-            Search
-          </button>
-          <button
-            onClick={doReset}
-            className="px-6 py-3 rounded-full bg-red-500 hover:bg-red-600 text-white text-[18px] font-bold transition-all cursor-pointer"
-          >
-            Reset
-          </button>
         </div>
 
         {loading ? (
@@ -277,159 +195,156 @@ export default function CertificatesPage() {
             <div className="w-16 h-16 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto border border-blue-100">
               <Award className="w-8 h-8" />
             </div>
-            <div>
-              <h3 className="text-base font-black text-slate-900">Belum Ada Sertifikat Kelulusan</h3>
-              <p className="text-slate-600 text-sm font-medium leading-relaxed mt-1">
-                Selesaikan 100% kurikulum pada kelas belajar Anda untuk mengklaim sertifikat kelulusan resmi ber-QR Code.
-              </p>
-            </div>
-            <Link
-              href="/kelas"
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-blue-500/20 transition-all"
-            >
-              <GraduationCap className="w-4 h-4" />
-              <span>Lihat Kelas Saya</span>
-            </Link>
+            {searchQuery.trim() ? (
+              <>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Tidak Ditemukan</h3>
+                  <p className="text-slate-600 text-sm font-medium leading-relaxed mt-1">
+                    Tidak ada sertifikat yang cocok dengan &ldquo;{searchQuery.trim()}&rdquo;. Coba kata kunci lain.
+                  </p>
+                </div>
+                <button
+                  onClick={() => { setSearchQuery(''); setVisibleCount(PAGE_SIZE); }}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-blue-500/20 transition-all cursor-pointer"
+                >
+                  <span>Hapus Pencarian</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Belum Ada Sertifikat Kelulusan</h3>
+                  <p className="text-slate-600 text-sm font-medium leading-relaxed mt-1">
+                    Selesaikan 100% kurikulum pada kelas belajar Anda untuk mengklaim sertifikat kelulusan resmi ber-QR Code.
+                  </p>
+                </div>
+                <Link
+                  href="/kelas"
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-blue-500/20 transition-all"
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  <span>Lihat Kelas Saya</span>
+                </Link>
+              </>
+            )}
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-              {pageCerts.map((cert) => {
+            <div className="grid grid-cols-1 gap-3">
+              {visibleCerts.map((cert, idx) => {
                 const formattedDate = new Date(cert.issuedAt).toLocaleDateString('id-ID', {
-                  year: 'numeric',
-                  month: 'long',
                   day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
                 });
 
                 return (
                   <div
                     key={cert.id}
-                    className="bg-white rounded-3xl p-7 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)] hover:border-blue-200 hover:shadow-md transition-all flex flex-col justify-between space-y-6 group"
+                    className="bg-white rounded-2xl border border-[#e8eef7] p-[18px] shadow-[0_4px_16px_rgba(15,35,80,0.05)] hover:shadow-[0_10px_28px_rgba(37,99,235,0.12)] hover:border-blue-300 hover:-translate-y-0.5 transition-all flex flex-col sm:flex-row sm:items-center gap-4 animate-[certIn_.5s_cubic-bezier(.21,.9,.35,1)_both]"
+                    style={{ animationDelay: `${(idx % PAGE_SIZE) * 0.08}s` }}
                   >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold tracking-[1.5px] text-slate-500 uppercase">
-                          {cert.course.category?.name || 'General'}
-                        </span>
-                        <span
-                          className="inline-flex items-center gap-2 text-[13px] font-extrabold text-white px-[18px] py-[9px] rounded-full shadow-[0_4px_12px_rgba(22,163,74,0.35)]"
-                          style={{ background: 'linear-gradient(135deg,#16a34a,#15803d)' }}
-                        >
-                          <ShieldCheck size={14} />
-                          <span>Terverifikasi</span>
-                        </span>
-                      </div>
+                    {/* Badge emas */}
+                    <div
+                      className="w-16 h-16 rounded-full shrink-0 flex items-center justify-center border-2"
+                      style={{ background: 'linear-gradient(135deg,#fef3c7,#fde68a)', borderColor: '#f59e0b' }}
+                    >
+                      <Award size={28} className="text-[#b45309]" />
+                    </div>
 
-                      <h4 className="text-xl font-black text-slate-900 leading-snug group-hover:text-blue-600 transition-colors pt-1">
+                    {/* Judul + nomor seri */}
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-[18px] font-extrabold text-[#0B2447] leading-snug">
                         {cert.course.title}
                       </h4>
-                      <p className="text-slate-700 text-sm font-medium line-clamp-2 leading-relaxed">
-                        {cert.course.description || 'Telah berhasil menuntaskan seluruh materi kurikulum dan evaluasi kompetensi.'}
+                      <p className="text-[14px] text-[#64748b] font-medium mt-1">
+                        No. {cert.certificateNumber} &middot; {formattedDate}
                       </p>
                     </div>
 
-                    <div className="bg-slate-50/90 rounded-2xl p-4 border border-slate-100 space-y-2.5 text-xs sm:text-sm">
-                      <div className="flex justify-between items-center text-slate-600">
-                        <span className="font-semibold">No. Seri:</span>
-                        <strong className="font-mono text-slate-900 font-bold">{cert.certificateNumber}</strong>
-                      </div>
-                      <div className="flex justify-between items-center text-slate-600">
-                        <span className="font-semibold">Tanggal Terbit:</span>
-                        <span className="font-bold text-slate-800">{formattedDate}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-slate-100">
+                    {/* Tombol aksi */}
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
                       <Link
                         href={`/wallet/${cert.verificationToken}`}
                         target="_blank"
-                        className="px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-blue-500/20 inline-flex items-center gap-2 transition-all cursor-pointer"
+                        className="px-5 py-[10px] rounded-[10px] text-white text-[14px] font-bold transition-all hover:brightness-105 cursor-pointer"
+                        style={{ background: 'linear-gradient(135deg,#f59e0b,#f97316)' }}
                       >
-                        <Eye size={15} />
-                        <span>Lihat Detail Sertifikat</span>
+                        Lihat
                       </Link>
+                      <button
+                        onClick={() => handleDownload(cert)}
+                        disabled={downloadingId === cert.id}
+                        className="px-5 py-[10px] rounded-[10px] bg-[#f1f5f9] hover:bg-slate-200 text-[#334155] text-[14px] font-bold transition-all cursor-pointer disabled:cursor-wait inline-flex items-center gap-2"
+                      >
+                        {downloadingId === cert.id ? (
+                          <Loader2 size={15} className="animate-spin" />
+                        ) : (
+                          <Download size={15} />
+                        )}
+                        Unduh
+                      </button>
 
-                      <div className="flex items-center gap-2">
+                      <div className="relative" data-share-root>
                         <button
-                          onClick={() => handleDownload(cert)}
-                          disabled={downloadingId === cert.id}
-                          className="p-2.5 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 transition-all hover:-translate-y-0.5 cursor-pointer disabled:cursor-wait"
-                          title="Unduh PDF Resmi"
+                          onClick={() => setShareOpenId((prev) => (prev === cert.id ? null : cert.id))}
+                          className={`w-[42px] h-[42px] rounded-[10px] transition-all cursor-pointer flex items-center justify-center ${
+                            shareOpenId === cert.id
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-[#dbeafe] hover:bg-[#bfdbfe] text-[#1d4ed8]'
+                          }`}
+                          title="Bagikan"
                         >
-                          {downloadingId === cert.id ? (
-                            <Loader2 size={17} className="animate-spin" />
-                          ) : (
-                            <Download size={17} />
-                          )}
+                          <Share2 size={17} />
                         </button>
 
-                        <button
-                          onClick={() => setSelectedCert(cert)}
-                          className="p-2.5 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 transition-all hover:-translate-y-0.5 cursor-pointer"
-                          title="Detail Kredensial"
-                        >
-                          <ShieldCheck size={17} />
-                        </button>
-
-                        <div className="relative" data-share-root>
-                          <button
-                            onClick={() => setShareOpenId((prev) => (prev === cert.id ? null : cert.id))}
-                            className={`p-2.5 rounded-full transition-all hover:-translate-y-0.5 cursor-pointer ${
-                              shareOpenId === cert.id
-                                ? 'bg-blue-100 text-blue-700'
-                                : 'bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600'
-                            }`}
-                            title="Bagikan"
-                          >
-                            <Share2 size={17} />
-                          </button>
-
-                          {shareOpenId === cert.id && (
-                            <div
-                              className="absolute right-0 bottom-[calc(100%+12px)] bg-white border border-slate-100 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.14)] p-2 min-w-[250px] z-30"
+                        {shareOpenId === cert.id && (
+                          <div className="absolute right-0 bottom-[calc(100%+12px)] bg-white border border-slate-100 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.14)] p-2 min-w-[250px] z-30">
+                            <button
+                              onClick={() => handleAddToLinkedInProfile(cert)}
+                              className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer text-left"
                             >
-                              <button
-                                onClick={() => handleAddToLinkedInProfile(cert)}
-                                className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer text-left"
-                              >
-                                <span className="w-9 h-9 rounded-[10px] bg-[#0a66c2] text-white flex items-center justify-center shrink-0 font-extrabold text-[13px]">
-                                  in
-                                </span>
-                                <span className="text-sm font-bold text-slate-700">Tambah ke Profil LinkedIn</span>
-                              </button>
-                              <button
-                                onClick={() => handleSharePost(cert)}
-                                className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer text-left"
-                              >
-                                <span className="w-9 h-9 rounded-[10px] bg-[#378fe9] text-white flex items-center justify-center shrink-0 font-extrabold text-[13px]">
-                                  in
-                                </span>
-                                <span className="text-sm font-bold text-slate-700">Bagikan sebagai Postingan</span>
-                              </button>
-                              <button
-                                onClick={() => handleCopyLink(cert)}
-                                className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer text-left"
-                              >
-                                <span className="w-9 h-9 rounded-[10px] bg-slate-500 text-white flex items-center justify-center shrink-0">
-                                  <Link2 size={16} />
-                                </span>
-                                <span className="text-sm font-bold text-slate-700">Salin Tautan</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                              <span className="w-9 h-9 rounded-[10px] bg-[#0a66c2] text-white flex items-center justify-center shrink-0 font-extrabold text-[13px]">
+                                in
+                              </span>
+                              <span className="text-sm font-bold text-slate-700">Tambah ke Profil LinkedIn</span>
+                            </button>
+                            <button
+                              onClick={() => handleSharePost(cert)}
+                              className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer text-left"
+                            >
+                              <span className="w-9 h-9 rounded-[10px] bg-[#378fe9] text-white flex items-center justify-center shrink-0 font-extrabold text-[13px]">
+                                in
+                              </span>
+                              <span className="text-sm font-bold text-slate-700">Bagikan sebagai Postingan</span>
+                            </button>
+                            <button
+                              onClick={() => handleCopyLink(cert)}
+                              className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer text-left"
+                            >
+                              <span className="w-9 h-9 rounded-[10px] bg-slate-500 text-white flex items-center justify-center shrink-0">
+                                <Link2 size={16} />
+                              </span>
+                              <span className="text-sm font-bold text-slate-700">Salin Tautan</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
-                );
-              })}
+                );})}
             </div>
 
-            {totalPages > 1 && (
-              <>
-                {renderPagination(false)}
-                {renderPagination(true)}
-              </>
+            {filteredCerts.length > PAGE_SIZE && (
+              <div className="text-center pt-2">
+                <button
+                  onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
+                  disabled={visibleCount >= filteredCerts.length}
+                  className="border border-slate-300 bg-white text-[#0B2447] rounded-full px-10 py-3.5 text-sm font-extrabold shadow-[0_6px_18px_rgba(15,35,80,0.07)] hover:border-blue-600 hover:text-blue-600 transition-all disabled:opacity-60 disabled:hover:border-slate-300 disabled:hover:text-[#0B2447] cursor-pointer disabled:cursor-default"
+                >
+                  {visibleCount >= filteredCerts.length ? 'Semua sertifikat sudah ditampilkan' : 'Muat lebih banyak'}
+                </button>
+              </div>
             )}
           </>
         )}

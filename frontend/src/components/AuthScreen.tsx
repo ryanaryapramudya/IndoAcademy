@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import AuthVisualPanel from './AuthVisualPanel';
 
 import LoginForm from './LoginForm';
@@ -40,11 +41,13 @@ export default function AuthScreen({ initialMode }: { initialMode: AuthMode }) {
 
       <div className="order-1 lg:order-2 flex-1 flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-[420px]">
-          <img
-            src="/logo-square.svg"
-            alt="IndoAcademy"
-            className="lg:hidden block w-[150px] h-auto mx-auto mb-8"
-          />
+          <Link href="/" aria-label="Ke Beranda" className="lg:hidden block w-fit mx-auto">
+            <img
+              src="/logo-square.svg"
+              alt="IndoAcademy"
+              className="w-[150px] h-auto mb-8 cursor-pointer hover:opacity-90 transition-opacity"
+            />
+          </Link>
           <div key={mode} className={mode === 'login' ? 'auth-form-in-left' : 'auth-form-in-right'}>
             {mode === 'login' ? (
               <LoginForm mode={mode} onTabChange={switchMode} />

@@ -11,8 +11,6 @@ import {
   CheckCircle2, 
   Lock, 
   Globe, 
-  ExternalLink, 
-  MessageSquare, 
   Copy, 
   Save, 
   User, 
@@ -25,6 +23,14 @@ import {
   Trash2,
   Upload
 } from 'lucide-react';
+
+const PROFILE_TABS = [
+  { key: 'profil', label: 'Profil' },
+  { key: 'keamanan', label: 'Keamanan' },
+  { key: 'privasi', label: 'Privasi' },
+  { key: 'sosial', label: 'Sosial' },
+  { key: 'notifikasi', label: 'Notifikasi' },
+];
 
 export default function Profile() {
   const { user, loading: authLoading, logout, updateUser } = useAuth();
@@ -57,6 +63,27 @@ export default function Profile() {
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Tab navigation: Profil | Keamanan | Privasi | Sosial | Notifikasi
+  const [activeTab, setActiveTab] = useState<string>('profil');
+  const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+  const [slider, setSlider] = React.useState({ left: 0, width: 0 });
+  const moveSlider = React.useCallback(() => {
+    const el = tabRefs.current[activeTab];
+    if (el) setSlider({ left: el.offsetLeft, width: el.offsetWidth });
+  }, [activeTab]);
+  React.useEffect(() => {
+    moveSlider();
+    const raf = requestAnimationFrame(moveSlider);
+    window.addEventListener('resize', moveSlider);
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => moveSlider()).catch(() => {});
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', moveSlider);
+    };
+  }, [moveSlider]);
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -313,29 +340,16 @@ export default function Profile() {
 
   return (
     <DashboardLayout>
-      <div className="max-w-6xl mx-auto space-y-8 pb-16">
+      <div className="space-y-6 pb-16">
         {/* Page Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-blue-100/80 pb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Pengaturan Profil</h2>
             <p className="text-slate-600 text-sm sm:text-base font-semibold mt-1">
-              Kelola data diri, foto avatar, akun portofolio, dan preferensi privasi Anda
+              Kelola data diri, keamanan, dan preferensi akun Anda
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleCopyLink}
-              className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold border transition-all flex items-center gap-2 cursor-pointer shadow-2xs ${
-                copied
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-              }`}
-            >
-              {copied ? <CheckCircle2 size={16} className="text-emerald-600" /> : <Copy size={16} />}
-              <span>{copied ? 'Tautan Disalin!' : 'Salin URL Publik'}</span>
-            </button>
-          </div>
         </div>
 
         {/* Global Feedback Banner */}
@@ -365,139 +379,161 @@ export default function Profile() {
           </div>
         )}
 
-        {/* 2-Column Responsive Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-7 items-start">
-          {/* LEFT COLUMN: User Summary Card (Sticky Aligned with Sidebar) */}
-          <div className="lg:col-span-1 bg-white rounded-3xl p-7 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)] space-y-6 lg:sticky lg:top-28">
-            <div className="text-center space-y-3">
-              {/* Hidden File Input for Avatar */}
-              <input
-                type="file"
-                ref={fileInputRef}
-                accept="image/png, image/jpeg, image/webp"
-                onChange={handleFileSelect}
-                className="hidden"
-              />
+        {/* 2-Column Layout: Profile Card (left) | Tabs + Content (right) */}
+        <div className="grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-6 items-start">
+          {/* Profile Summary Card — left column */}
+        <div className="bg-white rounded-3xl p-7 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)] space-y-6 overflow-hidden">
+          <div className="h-[200px] -mx-7 -mt-7" style={{ background: 'linear-gradient(135deg, #2563eb, #60a5fa)' }} />
+          <div className="text-center space-y-3">
+            {/* Hidden File Input for Avatar */}
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept="image/png, image/jpeg, image/webp"
+              onChange={handleFileSelect}
+              className="hidden"
+            />
 
-              {/* Avatar Circle with Hover Camera Overlay */}
-              <div className="relative inline-block group">
-                <div 
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-gradient-to-tr from-blue-600 to-sky-400 text-white font-black text-4xl sm:text-5xl flex items-center justify-center shadow-xl shadow-blue-500/25 ring-4 ring-blue-50 mx-auto overflow-hidden cursor-pointer relative group/avatar"
-                  title="Klik untuk mengganti foto profil"
-                >
-                  {user?.avatarPath ? (
-                    <img
-                      src={user.avatarPath.startsWith('http') ? user.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${user.avatarPath}`}
-                      alt={user?.name || 'User'}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    user?.name ? user.name.charAt(0).toUpperCase() : 'U'
-                  )}
+            {/* Avatar Circle with Hover Camera Overlay */}
+            <div className="relative inline-block group" style={{ marginTop: '-105px' }}>
+              <div 
+                onClick={() => fileInputRef.current?.click()}
+                className="w-48 h-48 sm:w-28 sm:h-28 rounded-full bg-gradient-to-tr from-blue-600 to-sky-400 text-white font-black text-4xl sm:text-5xl flex items-center justify-center shadow-xl shadow-blue-500/25 ring-4 ring-white mx-auto overflow-hidden cursor-pointer relative group/avatar"
+                
+              >
+                {user?.avatarPath ? (
+                  <img
+                    src={user.avatarPath.startsWith('http') ? user.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${user.avatarPath}`}
+                    alt={user?.name || 'User'}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  user?.name ? user.name.charAt(0).toUpperCase() : 'U'
+                )}
 
-                  {/* Camera Overlay on Hover */}
-                  <div className="absolute inset-0 bg-slate-950/45 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex flex-col items-center justify-center text-white backdrop-blur-[2px]">
-                    <Camera size={22} />
-                    <span className="text-[10px] font-black mt-1">Ubah Foto</span>
-                  </div>
-
-                  {avatarUploading && (
-                    <div className="absolute inset-0 bg-blue-600/80 flex items-center justify-center text-white">
-                      <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-white animate-spin" />
-                    </div>
-                  )}
+                {/* Camera Overlay on Hover */}
+                <div className="absolute inset-0 rounded-full bg-slate-950/45 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex flex-col items-center justify-center text-white backdrop-blur-[2px] overflow-hidden">
+                  <Camera size={28} />
+                  <span className="text-[13px] font-black mt-1.5">Ubah Foto</span>
                 </div>
 
-                <span className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center absolute bottom-0 right-0 border-2 border-white shadow-sm pointer-events-none" title="Akun Terverifikasi">
-                  <Check size={14} strokeWidth={3} />
-                </span>
-              </div>
-
-              <div>
-                <h3 className="text-xl font-black text-slate-900 leading-snug">{name || user?.name}</h3>
-                <p className="text-slate-600 text-xs sm:text-sm font-semibold mt-0.5">{user?.email}</p>
-              </div>
-
-              <div className="pt-1">
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs sm:text-sm font-extrabold border border-blue-100">
-                  <Check size={14} className="text-blue-600" strokeWidth={2.5} />
-                  <span>{roleLabel}</span>
-                </span>
-              </div>
-            </div>
-
-            {/* Live Bio Preview Card */}
-            <div className="bg-slate-50/90 rounded-2xl p-4 border border-slate-100 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-700 uppercase tracking-wider">
-                <MessageSquare size={14} className="text-blue-600" />
-                <span>Bio Profil:</span>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-800 font-medium italic leading-relaxed">
-                {bio ? `“${bio}”` : '“Belum ada bio singkat. Tuliskan deskripsi diri Anda pada form di samping.”'}
-              </p>
-            </div>
-
-            {/* Account Details Box */}
-            <div className="bg-slate-50/90 rounded-2xl p-4 border border-slate-100 space-y-3 text-xs sm:text-sm">
-              <div className="flex justify-between items-center text-slate-600">
-                <span className="font-semibold">Visibilitas:</span>
-                {isPublic ? (
-                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span>Publik</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 font-bold text-slate-700 bg-slate-200/70 px-2.5 py-0.5 rounded-full">
-                    <Lock size={12} className="text-slate-600" />
-                    <span>Private</span>
-                  </span>
+                {avatarUploading && (
+                  <div className="absolute inset-0 bg-blue-600/80 flex items-center justify-center text-white">
+                    <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-white animate-spin" />
+                  </div>
                 )}
               </div>
-              <div className="flex justify-between items-center text-slate-600">
-                <span className="font-semibold">URL Publik:</span>
-                <strong className="text-blue-700 font-mono font-bold truncate max-w-[150px]">
-                  /u/{cleanSlug || 'username'}
-                </strong>
-              </div>
-              <div className="flex justify-between items-center text-slate-600">
-                <span className="font-semibold">Timeline Belajar:</span>
-                <strong className={showTimeline ? 'text-blue-600 font-bold' : 'text-slate-600 font-semibold'}>
-                  {showTimeline ? 'Ditampilkan' : 'Disembunyikan'}
-                </strong>
-              </div>
+
+              <span className="w-[26px] h-[26px] rounded-full bg-emerald-500 text-white flex items-center justify-center absolute bottom-0 right-0 border-[3px] border-white shadow-sm pointer-events-none" title="Akun Terverifikasi">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              </span>
             </div>
 
-            {/* Public Profile Direct Link */}
-            {isPublic && (
-              <div className="pt-2">
-                <Link
-                  href={`/u/${cleanSlug || user?.id}`}
-                  target="_blank"
-                  className="w-full py-3 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs sm:text-sm font-bold border border-blue-200 flex items-center justify-center gap-2 transition-all cursor-pointer"
-                >
-                  <ExternalLink size={16} />
-                  <span>Buka Halaman Portofolio</span>
-                </Link>
-              </div>
-            )}
+            <div>
+              <h3 className="text-xl font-black text-slate-900 leading-snug">{name || user?.name}</h3>
+              <p className="text-slate-600 text-xs sm:text-sm font-semibold mt-0.5">{user?.email}</p>
+            </div>
+
           </div>
 
-          {/* RIGHT COLUMN: Form Card */}
-          <div className="lg:col-span-2 bg-white rounded-3xl p-7 sm:p-9 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)]">
-            <form onSubmit={handleSubmit} className="space-y-8">
-              {/* Section 1: Informasi Utama & Bio Lengkap */}
+          {/* Live Bio Preview Card */}
+          <div className="bg-slate-50/90 rounded-2xl p-4 border border-slate-100 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-700 uppercase tracking-wider">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span>Bio Profil:</span>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-800 font-medium italic leading-relaxed">
+              {bio ? `“${bio}”` : '“Belum ada bio singkat. Tuliskan deskripsi diri Anda pada form di samping.”'}
+            </p>
+          </div>
+
+          {/* Account Details Box */}
+          <div className="bg-slate-50/90 rounded-2xl p-4 border border-slate-100 space-y-3 text-xs sm:text-sm">
+            <div className="flex justify-between items-center text-slate-600">
+              <span className="font-semibold">Visibilitas:</span>
+              {isPublic ? (
+                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                  <svg width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="#16a34a"/></svg>
+                  <span>Publik</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 font-bold text-slate-700 bg-slate-200/70 px-2.5 py-0.5 rounded-full">
+                  <Lock size={12} className="text-slate-600" />
+                  <span>Private</span>
+                </span>
+              )}
+            </div>
+            <div className="flex justify-between items-center text-slate-600">
+              <span className="font-semibold">URL Publik:</span>
+              <strong className="text-blue-700 font-mono font-bold truncate max-w-[150px]">
+                /u/{cleanSlug || 'username'}
+              </strong>
+            </div>
+            <div className="flex justify-between items-center text-slate-600">
+              <span className="font-semibold">Timeline Belajar:</span>
+              <strong className={showTimeline ? 'text-blue-600 font-bold' : 'text-slate-600 font-semibold'}>
+                {showTimeline ? 'Ditampilkan' : 'Disembunyikan'}
+              </strong>
+            </div>
+          </div>
+
+          {/* Public Profile Direct Link */}
+          {isPublic && (
+            <div className="pt-2">
+              <Link
+                href={`/u/${cleanSlug || user?.id}`}
+                target="_blank"
+                className="w-full py-3.5 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_4px_14px_rgba(37,99,235,0.3)]"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                <span>Buka Halaman Portofolio</span>
+              </Link>
+            </div>
+          )}
+        </div>
+
+          {/* Right column: Tabs + Content */}
+          <div className="min-w-0">
+            {/* Tab Bar — sliding pill indicator */}
+        <div className="relative inline-flex bg-[#eef1f6] border border-slate-200/70 rounded-full p-1.5 max-w-full overflow-x-auto shrink-0 mb-[20px]">
+          <div
+            className="absolute top-1.5 bottom-1.5 bg-[#0f172a] rounded-full shadow-[0_6px_16px_rgba(15,23,42,0.3)] transition-all duration-300 pointer-events-none"
+            style={{
+              left: slider.left,
+              width: slider.width,
+              transitionTimingFunction: 'cubic-bezier(.21,.9,.35,1)',
+            }}
+          />
+          {PROFILE_TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              ref={(el) => { tabRefs.current[t.key] = el; }}
+              onClick={() => setActiveTab(t.key)}
+              className={`relative z-10 whitespace-nowrap px-6 py-[11px] rounded-full text-[14.5px] font-extrabold transition-colors duration-300 cursor-pointer ${
+                activeTab === t.key ? `text-white ${slider.width === 0 ? 'bg-[#0f172a] shadow-[0_6px_16px_rgba(15,23,42,0.3)]' : ''}` : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <form onSubmit={handleSubmit}>
+          {activeTab === 'profil' && (
+            <div className="bg-white rounded-3xl p-7 sm:p-9 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)]">
+{/* Tab Profil: Identitas & Bio */}
               <div className="space-y-5">
-                <div className="border-b border-slate-100 pb-3 flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                <div className="border-b border-slate-100 pb-5 mb-5 flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-full flex items-center justify-center shrink-0" style={{ background: 'linear-gradient(135deg,#eff6ff,#dbeafe)' }}>
+                    <svg className="w-5 h-5" fill="none" stroke="#2563eb" viewBox="0 0 24 24" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                      <circle cx="12" cy="7" r="4" />
                     </svg>
                   </div>
                   <div>
-                    <h4 className="text-base font-black text-slate-900">Informasi Identitas & Bio</h4>
-                    <p className="text-xs sm:text-sm font-semibold text-slate-600">
-                      Kelola nama lengkap, perkenalan diri (bio), dan spesialisasi keahlian Anda.
+                    <h4 className="text-[19px] font-black text-slate-900">Identitas & Bio</h4>
+                    <p className="text-sm font-medium text-slate-500">
+                      Lengkapi data diri dan ceritakan tentang Anda.
                     </p>
                   </div>
                 </div>
@@ -524,7 +560,7 @@ export default function Profile() {
 
                   <div>
                     <label className="block text-xs sm:text-sm font-bold text-slate-800 uppercase tracking-wider mb-2">
-                      Role / Peran Akses
+                      Peran
                     </label>
                     <div className="relative">
                       <input
@@ -568,10 +604,10 @@ export default function Profile() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="block text-xs sm:text-sm font-bold text-slate-800 uppercase tracking-wider">
-                      Bio Singkat / Tentang Saya
+                      Tentang Saya
                     </label>
                     <span className="text-[11px] font-mono font-bold text-slate-500">
-                      {bio.length}/300 Karakter
+                      {bio.length}/300
                     </span>
                   </div>
 
@@ -587,56 +623,74 @@ export default function Profile() {
                   </div>
                 </div>
               </div>
-
-              {/* Section 2: Pengaturan Visibilitas & URL SEO Publik */}
-              <div className="space-y-5 border-t border-slate-100 pt-6">
-                <div className="border-b border-slate-100 pb-3 flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+<div className="pt-2 mt-4 flex items-center justify-end">
+<button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center justify-center gap-2 transform hover:scale-[1.02]"
+                >
+                  {loading ? (
+                    <>
+                      <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      <span>Menyimpan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+                      </svg>
+                      <span>Simpan Perubahan</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+          {activeTab === 'keamanan' && (
+            <div className="bg-white rounded-3xl p-7 sm:p-9 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)]">
+<div className="text-center py-14 px-5">
+                <div className="w-20 h-20 rounded-full mx-auto flex items-center justify-center mb-5" style={{ background: 'linear-gradient(135deg,#eff6ff,#dbeafe)' }}>
+                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" />
+                    <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" />
+                    <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" />
+                    <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
+                  </svg>
+                </div>
+                <div className="text-xl font-extrabold text-slate-900 mb-2">Segera Hadir</div>
+                <p className="text-sm text-slate-500 max-w-xs mx-auto leading-relaxed">Fitur ini sedang dalam pengembangan dan akan segera tersedia.</p>
+              </div>
+            </div>
+          )}
+          {activeTab === 'privasi' && (
+            <div className="bg-white rounded-3xl p-7 sm:p-9 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)]">
+{/* Tab Privasi: Visibilitas */}
+              <div className="space-y-5">
+                <div className="border-b border-slate-100 pb-5 mb-5 flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-full bg-[linear-gradient(135deg,#eff6ff,#dbeafe)] text-blue-600 flex items-center justify-center font-bold shrink-0">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                       <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                     </svg>
                   </div>
                   <div>
-                    <h4 className="text-base font-black text-slate-900">Visibilitas Profil (Publik / Private)</h4>
-                    <p className="text-xs sm:text-sm font-semibold text-slate-600">
-                      Kelola tautan profil dan visibilitas pencapaian belajar Anda.
+                    <h4 className="text-[19px] font-extrabold text-slate-900">Visibilitas Profil</h4>
+                    <p className="text-sm text-[#64748b]">
+                      Atur siapa yang bisa melihat profil dan pencapaian Anda.
                     </p>
                   </div>
                 </div>
 
-                <div className="bg-slate-50/90 rounded-3xl p-5 sm:p-6 border border-slate-200/80 space-y-6">
-                  {/* Toggle 1: Profil Publik / Private */}
-                  <div className="flex items-start justify-between gap-4">
+                <div className="space-y-6">
+                  {/* Toggle 1: Profil Publik / Private — card terpisah */}
+                  <div className={`rounded-[20px] p-6 flex items-center justify-between gap-4 transition-colors duration-300 ${isPublic ? "bg-gradient-to-br from-emerald-50 to-emerald-100" : "bg-slate-100"}`}>
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-black text-slate-900">Status Profil:</span>
-                        <span
-                          className={`text-xs font-black px-2.5 py-0.5 rounded-full inline-flex items-center gap-1.5 ${
-                            isPublic
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                              : 'bg-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {isPublic ? (
-                            <>
-                              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                              <span>Publik</span>
-                            </>
-                          ) : (
-                            <>
-                              <svg className="w-3 h-3 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5">
-                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                                <path d="M7 11V7a5 5 0 0110 0v4" />
-                              </svg>
-                              <span>Private</span>
-                            </>
-                          )}
-                        </span>
+                      <div className="text-base font-extrabold text-slate-900">
+                        {isPublic ? 'Profil Publik' : 'Profil Private'}
                       </div>
-                      <p className="text-xs sm:text-sm text-slate-600 font-medium leading-relaxed">
+                      <p className="text-[13px] text-[#475569] font-medium leading-relaxed">
                         {isPublic
-                          ? 'Profil Anda dapat diakses secara terbuka melalui tautan URL khusus.'
+                          ? 'Siapa pun dengan tautan bisa melihat profil Anda.'
                           : 'Profil Anda disembunyikan. Pengunjung eksternal akan dialihkan langsung ke beranda.'}
                       </p>
                     </div>
@@ -660,16 +714,15 @@ export default function Profile() {
                     </button>
                   </div>
 
-                  {/* If Public: Custom SEO Username & Public URL */}
-                  {isPublic && (
-                    <div className="pt-4 border-t border-slate-200 space-y-5 animate-in fade-in duration-200">
+                  {/* Username URL & tautan profil — selalu tampil */}
+                    <div className="space-y-5">
                       {/* SEO Username Slug Input */}
                       <div>
-                        <label className="block text-xs sm:text-sm font-bold text-slate-800 uppercase tracking-wider mb-2">
-                          Username URL Publik:
+                        <label className="block text-[13px] font-bold text-slate-800 mb-2">
+                          Nama Pengguna URL
                         </label>
                         <div className="flex items-center bg-white border border-blue-100 rounded-2xl overflow-hidden shadow-2xs focus-within:ring-2 focus-within:ring-blue-500/20 focus-within:border-blue-500">
-                          <span className="pl-4 pr-1 text-slate-400 font-mono text-xs sm:text-sm font-bold select-none">
+                          <span className="pl-4 pr-1 text-slate-400 font-mono text-sm font-bold select-none">
                             {(appBaseUrl || '').replace(/^https?:\/\//, '')}/u/
                           </span>
                           <input
@@ -677,32 +730,32 @@ export default function Profile() {
                             value={username}
                             onChange={(e) => setUsername(e.target.value)}
                             placeholder="nama-pengguna"
-                            className="w-full py-3 pr-4 text-xs sm:text-sm font-mono font-bold text-blue-700 bg-transparent focus:outline-none placeholder:text-slate-400"
+                            className="w-full py-3 pr-4 text-[15px] font-mono font-bold text-blue-700 bg-transparent focus:outline-none placeholder:text-slate-400"
                           />
                         </div>
-                        <p className="text-[11px] text-slate-500 font-medium mt-1.5 flex items-center gap-1.5">
-                          <svg className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+                        <p className="text-[13px] text-slate-500 font-medium mt-2.5 flex items-center gap-2">
+                          <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="#2563eb" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round">
                             <circle cx="12" cy="12" r="10" />
-                            <line x1="12" y1="16" x2="12" y2="12" />
-                            <line x1="12" y1="8" x2="12.01" y2="8" />
+                            <line x1="12" y1="17" x2="12" y2="10.5" />
+                            <line x1="12" y1="7" x2="12.01" y2="7" />
                           </svg>
-                          <span>Gunakan huruf kecil, angka, atau tanda hubung (-). Contoh: <strong className="font-mono text-blue-600">andi-developer</strong></span>
+                          <span>Huruf kecil, angka, atau strip (-) saja</span>
                         </p>
                       </div>
 
                       {/* Live Public URL Preview & Copy */}
                       <div className="space-y-2">
-                        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                          Tautan Lengkap Profil Anda:
+                        <label className="block text-[13px] font-bold text-slate-700">
+                          Tautan Profil Anda
                         </label>
                         <div className="flex flex-col sm:flex-row items-center gap-2">
-                          <div className="w-full bg-white border border-blue-100 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-mono font-bold text-slate-800 truncate select-all">
+                          <div className="w-full bg-white border border-blue-100 rounded-2xl px-4 py-2.5 text-sm font-mono font-bold text-slate-800 truncate select-all">
                             {publicUrl}
                           </div>
                           <button
                             type="button"
                             onClick={handleCopyLink}
-                            className="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm whitespace-nowrap transition-all shadow-sm cursor-pointer flex items-center justify-center gap-1.5"
+                            className="w-full sm:w-auto px-6 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm whitespace-nowrap transition-all shadow-sm cursor-pointer flex items-center justify-center gap-1.5"
                           >
                             {copied ? (
                               <>
@@ -717,7 +770,7 @@ export default function Profile() {
                                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
                                   <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
                                 </svg>
-                                <span>Salin Link</span>
+                                <span>Salin</span>
                               </>
                             )}
                           </button>
@@ -725,24 +778,15 @@ export default function Profile() {
                       </div>
 
                       {/* Sub-Toggle: Timeline Belajar */}
-                      <div className="flex items-start justify-between gap-4 p-4 rounded-2xl bg-white border border-blue-100">
+                      <div className={`flex items-center justify-between gap-4 p-6 rounded-[20px] transition-colors duration-300 ${showTimeline ? "bg-gradient-to-br from-emerald-50 to-emerald-100" : "bg-slate-100"}`}>
                         <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs sm:text-sm font-black text-slate-900">
-                              Tampilkan Riwayat & Timeline Belajar
-                            </span>
-                            <span
-                              className={`text-[11px] font-black px-2 py-0.5 rounded-full ${
-                                showTimeline ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {showTimeline ? 'Aktif' : 'Nonaktif'}
-                            </span>
+                          <div className="text-base font-extrabold text-slate-900">
+                            Timeline Belajar
                           </div>
-                          <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                          <p className="text-[13px] text-[#64748b] leading-relaxed font-medium">
                             {showTimeline
-                              ? 'Pengunjung publik dapat melihat kelas yang sedang Anda pelajari, progres kurikulum, dan sertifikat yang Anda raih.'
-                              : 'Riwayat dan sertifikat disembunyikan. Pengunjung publik hanya melihat bio dan media sosial Anda.'}
+                              ? 'Tampilkan kelas, progres, dan sertifikat ke publik.'
+                              : 'Riwayat dan sertifikat disembunyikan dari publik.'}
                           </p>
                         </div>
 
@@ -764,34 +808,60 @@ export default function Profile() {
                         </button>
                       </div>
                     </div>
-                  )}
                 </div>
               </div>
-
-              {/* Section 3: Tautan Media Sosial */}
-              <div className="space-y-5 border-t border-slate-100 pt-6">
-                <div className="border-b border-slate-100 pb-3 flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+<div className="pt-2 mt-4 flex items-center justify-end">
+<button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm sm:text-[15px] shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center justify-center gap-2 transform hover:scale-[1.02]"
+                >
+                  {loading ? (
+                    <>
+                      <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      <span>Menyimpan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+                      </svg>
+                      <span>Simpan Perubahan</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+          {activeTab === 'sosial' && (
+            <div className="bg-white rounded-3xl p-7 sm:p-9 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)]">
+{/* Tab Sosial: Media Sosial */}
+              <div className="space-y-5">
+                <div className="border-b border-slate-100 pb-5 mb-5 flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-full bg-[linear-gradient(135deg,#eff6ff,#dbeafe)] flex items-center justify-center">
+                    <svg className="w-5 h-5" fill="none" stroke="#2563eb" viewBox="0 0 24 24" strokeWidth="2">
                       <circle cx="12" cy="12" r="10" />
                       <line x1="2" y1="12" x2="22" y2="12" />
                       <path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" />
                     </svg>
                   </div>
-                  <h4 className="text-base font-black text-slate-900">Tautan Media Sosial & Portofolio</h4>
+                  <div>
+                    <h4 className="text-[19px] font-extrabold text-slate-900">Media Sosial & Portofolio</h4>
+                    <p className="text-sm text-[#64748b]">Hubungkan akun untuk tampil di profil publik Anda.</p>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <div>
-                    <label className="block text-xs sm:text-sm font-bold text-slate-800 uppercase tracking-wider mb-2">
-                      GitHub Username
+                    <label className="block text-xs sm:text-sm font-bold text-slate-800 mb-2">
+                      GitHub
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         value={github}
                         onChange={(e) => setGithub(e.target.value)}
-                        placeholder="username_github"
+                        placeholder="username GitHub Anda"
                         className="w-full bg-slate-50/80 border border-blue-100 rounded-2xl pl-11 pr-4 py-3 text-slate-900 font-semibold placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm transition-all"
                       />
                       <svg className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" fill="currentColor" viewBox="0 0 24 24">
@@ -801,33 +871,33 @@ export default function Profile() {
                   </div>
 
                   <div>
-                    <label className="block text-xs sm:text-sm font-bold text-slate-800 uppercase tracking-wider mb-2">
-                      LinkedIn Profile URL
+                    <label className="block text-xs sm:text-sm font-bold text-slate-800 mb-2">
+                      LinkedIn
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         value={linkedin}
                         onChange={(e) => setLinkedin(e.target.value)}
-                        placeholder="https://linkedin.com/in/username"
+                        placeholder="linkedin.com/in/username-anda"
                         className="w-full bg-slate-50/80 border border-blue-100 rounded-2xl pl-11 pr-4 py-3 text-slate-900 font-semibold placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm transition-all"
                       />
                       <svg className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" fill="currentColor" viewBox="0 0 24 24">
-                        <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/>
+                        <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
                       </svg>
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs sm:text-sm font-bold text-slate-800 uppercase tracking-wider mb-2">
-                      Twitter/X Username
+                    <label className="block text-xs sm:text-sm font-bold text-slate-800 mb-2">
+                      Twitter / X
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         value={twitter}
                         onChange={(e) => setTwitter(e.target.value)}
-                        placeholder="username_twitter"
+                        placeholder="username X Anda"
                         className="w-full bg-slate-50/80 border border-blue-100 rounded-2xl pl-11 pr-4 py-3 text-slate-900 font-semibold placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm transition-all"
                       />
                       <svg className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" fill="currentColor" viewBox="0 0 24 24">
@@ -837,15 +907,15 @@ export default function Profile() {
                   </div>
 
                   <div>
-                    <label className="block text-xs sm:text-sm font-bold text-slate-800 uppercase tracking-wider mb-2">
-                      Personal Website / Portofolio URL
+                    <label className="block text-xs sm:text-sm font-bold text-slate-800 mb-2">
+                      Website
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         value={website}
                         onChange={(e) => setWebsite(e.target.value)}
-                        placeholder="https://myportfolio.dev"
+                        placeholder="website-portofolio.com"
                         className="w-full bg-slate-50/80 border border-blue-100 rounded-2xl pl-11 pr-4 py-3 text-slate-900 font-semibold placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-sm transition-all"
                       />
                       <svg className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
@@ -857,10 +927,8 @@ export default function Profile() {
                   </div>
                 </div>
               </div>
-
-              {/* Bottom Actions */}
-              <div className="pt-4 flex items-center justify-end border-t border-slate-100">
-                <button
+<div className="pt-2 mt-4 flex items-center justify-end">
+<button
                   type="submit"
                   disabled={loading}
                   className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-500/20 transition-all cursor-pointer flex items-center justify-center gap-2 transform hover:scale-[1.02]"
@@ -880,12 +948,30 @@ export default function Profile() {
                   )}
                 </button>
               </div>
-            </form>
+            </div>
+          )}
+          {activeTab === 'notifikasi' && (
+            <div className="bg-white rounded-3xl p-7 sm:p-9 border border-blue-100/70 shadow-[0_4px_25px_rgba(0,0,0,0.02)]">
+<div className="text-center py-14 px-5">
+                <div className="w-20 h-20 rounded-full mx-auto flex items-center justify-center mb-5" style={{ background: 'linear-gradient(135deg,#eff6ff,#dbeafe)' }}>
+                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" />
+                    <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" />
+                    <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0" />
+                    <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
+                  </svg>
+                </div>
+                <div className="text-xl font-extrabold text-slate-900 mb-2">Segera Hadir</div>
+                <p className="text-sm text-slate-500 max-w-xs mx-auto leading-relaxed">Fitur ini sedang dalam pengembangan dan akan segera tersedia.</p>
+              </div>
+            </div>
+          )}
+        </form>
           </div>
         </div>
       </div>
 
-      {/* AUTO-DISMISSING ANIMATED SUCCESS MODAL WITH SMOOTH FADE OUT */}
+{/* AUTO-DISMISSING ANIMATED SUCCESS MODAL WITH SMOOTH FADE OUT */}
       {showSuccessModal && (
         <div
           className={`fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-xs flex items-center justify-center p-4 pointer-events-none transition-opacity duration-500 ease-out ${

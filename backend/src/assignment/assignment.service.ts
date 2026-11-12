@@ -29,7 +29,7 @@ export class AssignmentService {
     return this.prisma.assignment.create({
       data: {
         ...dto,
-        dueDate: new Date(dto.dueDate),
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
       },
     });
   }
@@ -62,6 +62,224 @@ export class AssignmentService {
       where: { courseId, deletedAt: null },
       orderBy: { dueDate: 'asc' },
     });
+  }
+
+  // ---------- TAB TUGAS KELOLA KELAS ----------
+
+  // Penjaga akses kelola course — pola sama dengan loadCourseForManage di
+  // CourseService (model ketat: 1 course = 1 mentor).
+  private async assertCourseManageAccess(
+    courseId: string,
+    user: { id: string; role: string; tenantId?: string },
+  ) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+    });
+
+    if (!course || course.deletedAt) {
+      throw new NotFoundException('Kursus tidak ditemukan');
+    }
+
+    if (user.role !== 'super_admin') {
+      if (course.tenantId !== user.tenantId) {
+        throw new ForbiddenException('Bukan pemilik tenant');
+      }
+      if (user.role === 'instructor' && course.instructorId !== user.id) {
+        throw new ForbiddenException('Anda bukan pengampu kursus ini');
+      }
+    }
+
+    return course;
+  }
+
+  async getCourseAssignmentsOverview(
+    courseId: string,
+    user: { id: string; role: string; tenantId?: string },
+  ) {
+    await this.assertCourseManageAccess(courseId, user);
+
+    const totalStudents = await this.prisma.courseEnrollment.count({
+      where: { courseId, status: { not: 'dropped' } },
+    });
+
+    const assignments = await this.prisma.assignment.findMany({
+      where: { courseId, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        submissions: { select: { status: true, grade: true } },
+      },
+    });
+
+    // Tugas hasil bridge tersimpan dengan id = id lesson sumbernya.
+    // Ambil judul bab/lesson sumbernya bila memang ada lesson dengan id itu.
+    const lessonSources = assignments.length
+      ? await this.prisma.lesson.findMany({
+          where: { id: { in: assignments.map((a) => a.id) }, deletedAt: null },
+          select: {
+            id: true,
+            title: true,
+            section: { select: { title: true } },
+          },
+        })
+      : [];
+    const lessonMap = new Map(lessonSources.map((l) => [l.id, l]));
+
+    let totalPending = 0;
+    let totalGraded = 0;
+    let gradeSum = 0;
+    let gradeCount = 0;
+
+    const items = assignments.map((a) => {
+      const subs = a.submissions ?? [];
+      const pendingCount = subs.filter((s) => s.status === 'pending').length;
+      const gradedCount = subs.length - pendingCount;
+      const grades = subs
+        .map((s) => s.grade)
+        .filter((g): g is number => g !== null && g !== undefined);
+      const avgGrade = grades.length
+        ? Math.round(grades.reduce((x, y) => x + y, 0) / grades.length)
+        : null;
+
+      totalPending += pendingCount;
+      totalGraded += gradedCount;
+      gradeSum += grades.reduce((x, y) => x + y, 0);
+      gradeCount += grades.length;
+
+      const src = lessonMap.get(a.id);
+      return {
+        id: a.id,
+        title: a.title,
+        dueDate: a.dueDate,
+        maxGrade: a.maxGrade,
+        createdAt: a.createdAt,
+        lessonTitle: src ? src.title : null,
+        sectionTitle: src?.section ? src.section.title : null,
+        submittedCount: subs.length,
+        pendingCount,
+        gradedCount,
+        avgGrade,
+        totalStudents,
+      };
+    });
+
+    return {
+      summary: {
+        totalAssignments: assignments.length,
+        totalPending,
+        totalGraded,
+        overallAvg: gradeCount ? Math.round(gradeSum / gradeCount) : null,
+        totalStudents,
+      },
+      items,
+    };
+  }
+
+  async getAssignmentSubmissions(
+    assignmentId: string,
+    user: { id: string; role: string; tenantId?: string },
+  ) {
+    const assignment = await this.prisma.assignment.findUnique({
+      where: { id: assignmentId },
+    });
+
+    if (!assignment || assignment.deletedAt) {
+      throw new NotFoundException('Tugas tidak ditemukan');
+    }
+
+    await this.assertCourseManageAccess(assignment.courseId, user);
+
+    const submissions = await this.prisma.assignmentSubmission.findMany({
+      where: { assignmentId },
+      include: {
+        user: { select: { id: true, name: true, avatarPath: true } },
+      },
+      orderBy: { submittedAt: 'desc' },
+    });
+
+    return submissions.map((s) => ({
+      id: s.id,
+      user: {
+        id: s.user.id,
+        name: s.user.name,
+        avatarPath: s.user.avatarPath,
+      },
+      submittedAt: s.submittedAt,
+      status: s.status,
+      attemptCount: s.attemptCount,
+      isLate: s.isLate,
+      grade: s.grade,
+      mentorFeedback: s.mentorFeedback,
+      linkUrl: s.linkUrl,
+      textAnswer: s.textAnswer,
+      filePath: s.filePath,
+    }));
+  }
+
+  // Batas percobaan dari content JSON lesson (konvensi form: 0 = bebas -> null)
+  private resolveMaxAttempts(parsed: any): number | null {
+    if (typeof parsed?.maxAttempts === 'number' && parsed.maxAttempts > 0) {
+      return parsed.maxAttempts;
+    }
+    return null;
+  }
+
+  // Sinkronkan batas percobaan assignment bridge dari lesson-nya.
+  // Mengembalikan maxAttempts hasil sync, atau undefined bila assignment
+  // ini bukan berasal dari lesson (assignment langsung -> jangan disentuh).
+  private async syncLessonAttemptLimit(assignmentId: string): Promise<number | null | undefined> {
+    try {
+      const lesson = await this.prisma.lesson.findUnique({
+        where: { id: assignmentId },
+        select: { content: true, deletedAt: true },
+      });
+      if (!lesson || lesson.deletedAt || !lesson.content) return undefined;
+      let parsed: any = {};
+      try {
+        parsed = JSON.parse(lesson.content);
+      } catch (_) {
+        return undefined;
+      }
+      const maxAttempts = this.resolveMaxAttempts(parsed);
+      await this.prisma.assignment.update({
+        where: { id: assignmentId },
+        data: { maxAttempts },
+      });
+      return maxAttempts;
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  // Kebijakan keterlambatan dari content JSON lesson ('reject' | lainnya -> terima-tandai)
+  private resolveLatePolicy(parsed: any): string {
+    return parsed?.latePolicy === 'reject' ? 'reject' : 'accept-marked';
+  }
+
+  // Sinkronkan kebijakan keterlambatan assignment bridge dari lesson-nya.
+  // Mengembalikan latePolicy hasil sync, atau undefined bila assignment
+  // ini bukan berasal dari lesson (assignment langsung -> jangan disentuh).
+  private async syncLessonLatePolicy(assignmentId: string): Promise<string | undefined> {
+    try {
+      const lesson = await this.prisma.lesson.findUnique({
+        where: { id: assignmentId },
+        select: { content: true, deletedAt: true },
+      });
+      if (!lesson || lesson.deletedAt || !lesson.content) return undefined;
+      let parsed: any = {};
+      try {
+        parsed = JSON.parse(lesson.content);
+      } catch (_) {
+        return undefined;
+      }
+      const latePolicy = this.resolveLatePolicy(parsed);
+      await this.prisma.assignment.update({
+        where: { id: assignmentId },
+        data: { latePolicy },
+      });
+      return latePolicy;
+    } catch (_) {
+      return undefined;
+    }
   }
 
   // --- SUBMISSIONS (Learners) ---
@@ -123,8 +341,16 @@ export class AssignmentService {
             courseId: lessonBridge.section.courseId,
             title: lessonBridge.title,
             instruction: parsed.instructions || lessonBridge.description || 'Tugas Praktik Evaluasi',
-            dueDate: new Date(Date.now() + 86400000 * 30),
+            dueDate:
+              'dueDate' in parsed
+                ? parsed.dueDate
+                  ? new Date(parsed.dueDate)
+                  : null
+                : new Date(Date.now() + 86400000 * 30),
             maxGrade: typeof parsed.maxScore === 'number' ? parsed.maxScore : 100,
+            maxAttempts: this.resolveMaxAttempts(parsed),
+            requireGrading: parsed.requireGrading === true,
+            latePolicy: parsed.latePolicy === 'reject' ? 'reject' : 'accept-marked',
             submissionType: mappedSubmissionType,
           },
           include: { course: true },
@@ -142,10 +368,51 @@ export class AssignmentService {
       throw new NotFoundException('Tugas tidak ditemukan');
     }
 
+    // Sinkronkan batas dari lesson (edit lesson ikut berlaku), lalu pakai
+    // nilai hasil sync; bila bukan assignment bridge, pakai nilai row-nya.
+    const syncedMax = await this.syncLessonAttemptLimit(assignment.id);
+    const effectiveMaxAttempts = syncedMax === undefined ? assignment.maxAttempts : syncedMax;
+
     const existingSubmission = await this.prisma.assignmentSubmission.findUnique({
       where: { assignmentId_userId: { assignmentId: assignment.id, userId } },
-      select: { id: true },
+      select: { id: true, status: true, attemptCount: true },
     });
+
+    // Enforcement batas percobaan (null = bebas). Revisi atas permintaan
+    // mentor (status revision_required) selalu boleh — mentor yang mengendalikan.
+    if (
+      existingSubmission &&
+      effectiveMaxAttempts != null &&
+      existingSubmission.status !== 'revision_required' &&
+      existingSubmission.attemptCount >= effectiveMaxAttempts
+    ) {
+      throw new ForbiddenException(
+        `Batas percobaan tugas ini sudah tercapai (${effectiveMaxAttempts} kali).`,
+      );
+    }
+
+    // Sinkronkan kebijakan keterlambatan dari lesson (edit lesson ikut
+    // berlaku); bila bukan assignment bridge, pakai nilai row-nya.
+    const syncedLate = await this.syncLessonLatePolicy(assignment.id);
+    const effectiveLatePolicy = syncedLate === undefined ? (assignment.latePolicy ?? 'accept-marked') : syncedLate;
+
+    // Enforcement keterlambatan: lewat tenggat + kebijakan tolak = submit
+    // diblokir. Revisi atas permintaan mentor (revision_required) SELALU
+    // boleh resubmit walau lewat tenggat — kalau diblokir, siswa yang
+    // diminta revisi mentok permanen.
+    const isLateSubmit = !!assignment.dueDate && Date.now() > new Date(assignment.dueDate).getTime();
+    const dueDateLabel = assignment.dueDate
+      ? new Date(assignment.dueDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+      : '';
+    if (
+      isLateSubmit &&
+      effectiveLatePolicy === 'reject' &&
+      existingSubmission?.status !== 'revision_required'
+    ) {
+      throw new ForbiddenException(
+        `Tenggat pengumpulan tugas ini sudah lewat (${dueDateLabel}). Pengumpulan terlambat tidak diterima.`,
+      );
+    }
 
     // Upsert submission
     const submission = await this.prisma.assignmentSubmission.upsert({
@@ -161,6 +428,8 @@ export class AssignmentService {
         linkUrl: dto.linkUrl,
         submittedAt: new Date(),
         status: 'pending', // Reset status kembali ke pending saat di-update/revisi
+        attemptCount: { increment: 1 },
+        isLate: isLateSubmit,
       },
       create: {
         assignmentId: assignment.id,
@@ -169,6 +438,7 @@ export class AssignmentService {
         textAnswer: dto.textAnswer,
         linkUrl: dto.linkUrl,
         status: 'pending',
+        isLate: isLateSubmit,
       },
       include: {
         assignment: true,
@@ -226,6 +496,33 @@ export class AssignmentService {
     }
 
     return submission;
+  }
+
+  // Peta status submission siswa sendiri per assignment di satu course
+  // (lesson id -> status), dipakai gating tugas "Harus Dinilai Dulu" di player.
+  async findMySubmissionStatuses(userId: string, courseId: string) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+    });
+    if (!course || course.deletedAt) {
+      throw new NotFoundException('Kursus tidak ditemukan');
+    }
+    const enrollment = await this.prisma.courseEnrollment.findFirst({
+      where: { userId, courseId, status: { not: 'dropped' } },
+      select: { id: true },
+    });
+    if (!enrollment) {
+      throw new ForbiddenException('Anda belum terdaftar di kelas ini');
+    }
+    const subs = await this.prisma.assignmentSubmission.findMany({
+      where: { userId, assignment: { courseId, deletedAt: null } },
+      select: { assignmentId: true, status: true },
+    });
+    const map: Record<string, string> = {};
+    for (const s of subs) {
+      map[s.assignmentId] = s.status;
+    }
+    return map;
   }
 
   async findLearnerSubmissions(userId: string) {

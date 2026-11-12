@@ -4,7 +4,7 @@ import { CourseLevel, CourseVisibility } from '@prisma/client';
 export class UpdateCourseDto {
   @IsString()
   @IsOptional()
-  categoryId?: string;
+  categoryId?: string | null;
 
   @IsString()
   @IsOptional()
@@ -21,10 +21,6 @@ export class UpdateCourseDto {
   @IsString()
   @IsOptional()
   bannerPath?: string;
-
-  @IsString()
-  @IsOptional()
-  trailerYoutubeId?: string;
 
   @IsString()
   @IsOptional()
