@@ -302,7 +302,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 >
                   {user?.avatarPath ? (
                     <img
-                      src={user.avatarPath.startsWith('http') ? user.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${user.avatarPath}`}
+                      src={user.avatarPath.startsWith('http') ? user.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001'}${user.avatarPath}`}
                       alt={user.name}
                       className="w-full h-full object-cover"
                     />

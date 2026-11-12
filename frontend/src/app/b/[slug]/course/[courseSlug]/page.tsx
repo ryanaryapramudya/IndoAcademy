@@ -64,7 +64,7 @@ export default function CourseDetailPage() {
   useEffect(() => {
     const fetchCourseDetail = async () => {
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001';
         const res = await axios.get(`${apiUrl}/public/tenants/slug/${slug}/courses/${courseSlug}`);
         setCourse(res.data);
         

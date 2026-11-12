@@ -21,7 +21,7 @@ interface PublicCourse {
   _count: { courseEnrollments: number };
 }
 
-const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001').replace(/\/$/, '');
 
 function thumbUrl(path: string | null): string | null {
   if (!path) return null;

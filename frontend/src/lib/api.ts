@@ -2,7 +2,7 @@ import axios from 'axios';
 
 // Buat instance axios dengan konfigurasi default
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000',
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001',
   headers: {
     'Content-Type': 'application/json',
   },
@@ -41,7 +41,7 @@ api.interceptors.response.use(
           try {
             // Coba panggil API refresh token ke backend NestJS
             const { data } = await axios.post(
-              `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}/auth/refresh`,
+              `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001'}/auth/refresh`,
               { refreshToken }
             );
             

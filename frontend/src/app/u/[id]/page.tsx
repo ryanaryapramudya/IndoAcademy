@@ -202,7 +202,7 @@ export default function PublicProfilePage() {
               <div className="w-28 h-28 rounded-full bg-gradient-to-tr from-blue-600 via-blue-500 to-sky-400 text-white font-black text-4xl flex items-center justify-center shadow-xl shadow-blue-500/25 ring-4 ring-blue-50 overflow-hidden">
                 {profile.avatarPath ? (
                   <img
-                    src={profile.avatarPath.startsWith('http') ? profile.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${profile.avatarPath}`}
+                    src={profile.avatarPath.startsWith('http') ? profile.avatarPath : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001'}${profile.avatarPath}`}
                     alt={profile.name}
                     className="w-full h-full object-cover"
                   />

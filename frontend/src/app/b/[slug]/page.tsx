@@ -50,7 +50,7 @@ export default function BootcampLandingPage() {
   useEffect(() => {
     const fetchCourses = async () => {
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001';
         const response = await axios.get(`${apiUrl}/courses/public/tenant/${slug}`);
         setCourses(response.data);
       } catch (err) {

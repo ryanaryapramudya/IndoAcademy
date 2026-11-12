@@ -8,7 +8,7 @@ import api from '@/lib/api';
 import PublicFooter from '@/components/PublicFooter';
 import CatalogCourseCard, { CatalogCourseData } from '@/components/CatalogCourseCard';
 
-const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001';
 const PAGE_SIZE = 6;
 
 interface Category {

@@ -97,7 +97,7 @@ function resolveFileUrl(path?: string | null): string {
   if (!path) return '';
   return path.startsWith('http')
     ? path
-    : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${path}`;
+    : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001'}${path}`;
 }
 
 function lessonIcon(type: string, size = 14) {
@@ -153,7 +153,7 @@ function SiswaAvatar({
   const src = avatarPath
     ? avatarPath.startsWith('http')
       ? avatarPath
-      : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${avatarPath}`
+      : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001'}${avatarPath}`
     : null;
   if (!src || imgError) {
     return (
@@ -2517,7 +2517,7 @@ export default function KelolaKelasPage() {
   const resolvedThumb = course?.thumbnailPath
     ? course.thumbnailPath.startsWith('http')
       ? course.thumbnailPath
-      : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${course.thumbnailPath}`
+      : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001'}${course.thumbnailPath}`
     : null;
 
   return (

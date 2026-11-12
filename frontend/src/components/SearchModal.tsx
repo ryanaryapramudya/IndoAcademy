@@ -21,7 +21,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'lembaga', label: 'Dari Lembaga' },
 ];
 
-const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001').replace(/\/$/, '');
 const GRADIENTS = [
   'linear-gradient(135deg,#2563eb,#7c3aed)',
   'linear-gradient(135deg,#0d9488,#0f766e)',

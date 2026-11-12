@@ -106,7 +106,7 @@ function resolveFileUrl(path?: string | null): string {
   if (!path) return '';
   return path.startsWith('http')
     ? path
-    : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${path}`;
+    : `${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001'}${path}`;
 }
 
 export default function InstructorCoursesPage() {

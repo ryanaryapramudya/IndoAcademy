@@ -114,7 +114,7 @@ export default function CourseDiscussion({ courseId, isDarkMode = false }: { cou
         const mod: any = await import('socket.io-client');
         const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
         if (!token || dead) return;
-        const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+        const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001';
         sock = mod.io(`${base}/discussion`, { auth: { token } });
         sock.on('connect', () => {
           try { sock.emit('joinRoom', { courseId }); } catch { /* abaikan */ }

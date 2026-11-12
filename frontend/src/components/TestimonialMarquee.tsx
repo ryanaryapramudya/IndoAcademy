@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 
-const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001').replace(/\/$/, '');
 
 interface TItem {
   name: string;

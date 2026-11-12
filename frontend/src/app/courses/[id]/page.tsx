@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import CoursePageClient from './CoursePageClient';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001';
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://indoacademy.id';
 
 type Props = {

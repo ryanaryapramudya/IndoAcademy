@@ -440,7 +440,7 @@ export default function InstructorSubmissionsPage() {
                       <span>File Lampiran Siswa</span>
                     </h3>
                     <a
-                      href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'}${activeSubmission.filePath}`}
+                      href={`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:6001'}${activeSubmission.filePath}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold transition-all"
